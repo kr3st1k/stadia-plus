@@ -1,5 +1,5 @@
-import { M3Theme, M3Shape, M3Title, M3Label } from "../theme.slint";
-import { M3Card } from "../components/m3_card.slint";
+import { M3Theme, M3Shape, M3Title, M3Label } from "@material";
+import { M3Card } from "@material";
 import { Icon } from "../../../shared/ui/m3_icon.slint";
 import { M3IconTile } from "../../../shared/ui/m3_icon_tile.slint";
 import { StadiaPad } from "../../../shared/ui/stadia_pad.slint";
@@ -13,6 +13,7 @@ export struct PadInput {
 
 // Live pad card without redundant button-chip grid (the drawing shows presses).
 export component TesterView inherits M3Card {
+    background: M3Theme.surface-container-low;
     in property <string> input-source;
     in property <string> latency;
     in property <string> pressed;

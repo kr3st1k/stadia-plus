@@ -4,13 +4,13 @@ import {
     M3Body,
     M3Label,
     M3Title,
-} from "../theme.slint";
+} from "@material";
 import { M3Slider } from "../components/m3_slider.slint";
-import { M3Segmented } from "../components/m3_segmented.slint";
-import { M3FilterChip } from "../components/m3_filter_chip.slint";
-import { M3Checkbox } from "../components/m3_checkbox.slint";
-import { M3Switch } from "../components/m3_switch.slint";
-import { M3Card } from "../components/m3_card.slint";
+import { M3Segmented } from "@material";
+import { M3FilterChip } from "@material";
+import { M3Checkbox } from "@material";
+import { M3SwitchRow } from "@material";
+import { M3Card } from "@material";
 import { StickTuningPreview } from "../components/stick_tuning_preview.slint";
 
 // Record keys (shared/core protocol::key).
@@ -103,6 +103,7 @@ export component ChipGrid inherits Rectangle {
 }
 
 component StickCard inherits M3Card {
+    background: M3Theme.surface-container-low;
     in property <string> title;
     in property <[int]> settings;
     in property <bool> enabled: true;
@@ -257,6 +258,7 @@ export component StickSettings inherits VerticalLayout {
 
     // Shared controls row
     if root.extended: M3Card {
+            background: M3Theme.surface-container-low;
         preferred-height: shared-row.preferred-height;
 
         shared-row := HorizontalLayout {
@@ -359,6 +361,7 @@ export component StickSettings inherits VerticalLayout {
     }
 
     if root.extended: M3Card {
+        background: M3Theme.surface-container-low;
         preferred-height: swap-row.preferred-height;
 
         swap-row := VerticalLayout {
@@ -367,7 +370,7 @@ export component StickSettings inherits VerticalLayout {
             padding-top: 6px;
             padding-bottom: 6px;
 
-            M3Switch {
+            M3SwitchRow {
                 label: @tr("Swap sticks");
                 description: @tr("Swaps the left and right analog sticks");
                 checked: Keys.has-bit(root.settings[Keys.stick-flags], 16);
@@ -395,6 +398,7 @@ export component TriggerSettings inherits VerticalLayout {
 
     // Live LT / RT bars with threshold markers
     M3Card {
+        background: M3Theme.surface-container-low;
         preferred-height: bars-body.preferred-height;
 
         bars-body := VerticalLayout {
@@ -458,6 +462,7 @@ export component TriggerSettings inherits VerticalLayout {
     }
 
     M3Card {
+        background: M3Theme.surface-container-low;
         preferred-height: sliders-body.preferred-height;
 
         sliders-body := VerticalLayout {

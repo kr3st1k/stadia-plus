@@ -7,18 +7,20 @@ import {
     M3BackGesture,
     M3Body,
     M3Code,
-} from "../theme.slint";
-import { M3Button, ButtonShape, ButtonVariant } from "../components/m3_button.slint";
-import { M3Control } from "../components/m3_control.slint";
-import { M3CollapsibleSection } from "../components/m3_collapsible_section.slint";
+    M3Symbol,
+} from "@material";
+import { M3Button, ButtonShape, ButtonVariant } from "@material";
+import { M3Control } from "@material";
+import { M3CollapsibleSection } from "@material";
 import { Icon, M3Icon } from "../../../../shared/ui/m3_icon.slint";
-import { M3WavyProgress } from "../../../../shared/ui/m3_loading.slint";
+import { M3WavyProgress } from "@material";
 import { FirmwareModeText } from "../../../../shared/ui/firmware_mode.slint";
-import { M3Card, M3Section } from "../components/m3_card.slint";
+import { M3Card } from "@material";
+import { M3Section } from "common.slint";
 import { M3ModeItem } from "../components/m3_mode_item.slint";
-import { M3ListItem } from "../components/m3_list_item.slint";
-import { M3Switch } from "../components/m3_switch.slint";
-import { M3SubScreen } from "../components/m3_sub_screen.slint";
+import { M3ListItem } from "@material";
+import { M3Switch } from "@material";
+import { M3SubScreen } from "@material";
 import { M3StickView } from "../components/m3_stick_view.slint";
 import { StadiaPad } from "../../../../shared/ui/stadia_pad.slint";
 import { Page, TabPage, IconTile } from "common.slint";
@@ -194,22 +196,29 @@ export component ControllerPage inherits TabPage {
 
                     M3ListItem {
                         first: true;
-                        icon: Icon.usb;
+                        last: false;
+                        chevron: true;
+                        icon-source: @image-url("../../../../shared/ui/assets/material-symbols/usb.svg");
                         label: FirmwareModeText.status(root.firmware-mode);
                         supporting: @tr("Firmware update (USB)");
                         clicked => { root.sub = 2; }
                     }
 
                     if root.mode-action-label != "": M3ListItem {
-                        icon: Icon.chip;
+                        first: false;
+                        last: false;
+                        chevron: true;
+                        icon-source: @image-url("../../../../shared/ui/assets/material-symbols/memory.svg");
                         label: root.mode-action-label;
                         enabled: root.mode-action-ready;
                         clicked => { root.run-mode-action(); }
                     }
 
                     M3ListItem {
+                        first: false;
                         last: true;
-                        icon: Icon.refresh;
+                        chevron: true;
+                        icon: M3Symbol.refresh;
                         label: @tr("Refresh");
                         enabled: root.mode-action-ready;
                         clicked => { root.refresh-firmware-mode(); }
@@ -222,6 +231,7 @@ export component ControllerPage inherits TabPage {
                 }
 
                 if !root.connected && !root.maintenance: M3Card {
+                    background: M3Theme.surface-container-low;
                     height: connect-card.preferred-height;
 
                     connect-card := VerticalLayout {
@@ -270,7 +280,7 @@ export component ControllerPage inherits TabPage {
 
                             M3Button {
                                 label: @tr("USB");
-                                icon: Icon.usb;
+                                icon-source: @image-url("../../../../shared/ui/assets/material-symbols/usb.svg");
                                 control-height: 52px;
                                 fill: true;
                                 variant: ButtonVariant.filled;
@@ -280,7 +290,7 @@ export component ControllerPage inherits TabPage {
 
                             M3Button {
                                 label: root.ble-busy ? @tr("Connecting…") : @tr("Bluetooth");
-                                icon: Icon.bluetooth;
+                                icon-source: @image-url("../../../../shared/ui/assets/material-symbols/bluetooth.svg");
                                 control-height: 52px;
                                 fill: true;
                                 variant: ButtonVariant.tonal;
@@ -295,7 +305,7 @@ export component ControllerPage inherits TabPage {
                             M3Button {
                                 horizontal-stretch: 1;
                                 label: @tr("USB");
-                                icon: Icon.usb;
+                                icon-source: @image-url("../../../../shared/ui/assets/material-symbols/usb.svg");
                                 control-height: 44px;
                                 variant: ButtonVariant.filled;
                                 enabled: !root.ble-busy;
@@ -305,7 +315,7 @@ export component ControllerPage inherits TabPage {
                             M3Button {
                                 horizontal-stretch: 1;
                                 label: root.ble-busy ? @tr("Connecting…") : @tr("Bluetooth");
-                                icon: Icon.bluetooth;
+                                icon-source: @image-url("../../../../shared/ui/assets/material-symbols/bluetooth.svg");
                                 control-height: 44px;
                                 variant: ButtonVariant.tonal;
                                 enabled: !root.ble-busy;
@@ -317,6 +327,7 @@ export component ControllerPage inherits TabPage {
 
                 // Connected state: Device hero card FIRST
                 if root.connected: M3Card {
+                    background: M3Theme.surface-container-low;
                     height: device-card.preferred-height;
 
                     device-card := VerticalLayout {
@@ -393,7 +404,7 @@ export component ControllerPage inherits TabPage {
                                 horizontal-stretch: 1;
                                 control-height: 40px;
                                 label: @tr("Reconnect");
-                                icon: Icon.swap;
+                                icon: M3Symbol.swap;
                                 variant: ButtonVariant.tonal;
                                 shape: ButtonShape.leading;
                                 enabled: !root.ble-busy;
@@ -404,7 +415,7 @@ export component ControllerPage inherits TabPage {
                                 horizontal-stretch: 1;
                                 control-height: 40px;
                                 label: @tr("Refresh");
-                                icon: Icon.refresh;
+                                icon: M3Symbol.refresh;
                                 variant: ButtonVariant.tonal;
                                 shape: ButtonShape.trailing;
                                 enabled: root.ready;
@@ -457,7 +468,9 @@ export component ControllerPage inherits TabPage {
 
                     if root.connected: M3ListItem {
                         first: true;
-                        icon: Icon.sticks;
+                        last: false;
+                        chevron: true;
+                        icon-source: @image-url("../../../../shared/ui/assets/material-symbols/joystick.svg");
                         label: @tr("Calibrate sticks");
                         supporting: @tr("Step-by-step guide");
                         enabled: root.ready;
@@ -466,7 +479,9 @@ export component ControllerPage inherits TabPage {
 
                     M3ListItem {
                         first: !root.connected;
-                        icon: Icon.chip;
+                        last: false;
+                        chevron: true;
+                        icon-source: @image-url("../../../../shared/ui/assets/material-symbols/memory.svg");
                         label: @tr("Firmware update (USB)");
                         supporting: root.flash-image-name != "" ? root.flash-image-name : @tr("Install a .bin image over USB");
                         value: root.mode-action-busy ? root.flash-status : root.flash-busy ? @tr("Flashing…") : "";
@@ -474,8 +489,10 @@ export component ControllerPage inherits TabPage {
                     }
 
                     M3ListItem {
+                        first: false;
                         last: !root.connected;
-                        icon: Icon.info;
+                        chevron: true;
+                        icon: M3Symbol.info;
                         label: @tr("Bootloader status");
                         supporting: @tr("Check lock state (unlock is desktop-only)");
                         value: root.unlock-badge;
@@ -483,14 +500,20 @@ export component ControllerPage inherits TabPage {
                     }
 
                     if root.connected: M3ListItem {
-                        icon: Icon.gamepad;
+                        first: false;
+                        last: false;
+                        chevron: true;
+                        icon-source: @image-url("../../../../shared/ui/assets/material-symbols/sports_esports.svg");
                         label: @tr("Device information");
                         supporting: root.info-text;
                         clicked => { root.sub = 4; }
                     }
 
                     if root.connected: M3ListItem {
-                        icon: Icon.list;
+                        first: false;
+                        last: false;
+                        chevron: true;
+                        icon: M3Symbol.list;
                         label: @tr("Diagnostics");
                         supporting: @tr("Host packet log");
                         enabled: root.ready;
@@ -501,7 +524,10 @@ export component ControllerPage inherits TabPage {
                     }
 
                     if root.connected: M3ListItem {
-                        icon: Icon.chip;
+                        first: false;
+                        last: false;
+                        chevron: true;
+                        icon-source: @image-url("../../../../shared/ui/assets/material-symbols/memory.svg");
                         label: @tr("Reboot to update mode");
                         enabled: root.ready;
                         clicked => {
@@ -514,8 +540,10 @@ export component ControllerPage inherits TabPage {
                     }
 
                     if root.connected: M3ListItem {
+                        first: false;
                         last: true;
-                        icon: Icon.restore;
+                        chevron: true;
+                        icon: M3Symbol.restore;
                         label: @tr("Factory reset");
                         destructive: true;
                         enabled: root.ready;
@@ -565,16 +593,17 @@ export component ControllerPage inherits TabPage {
         // Sub 1: Calibrate sticks (2-step stepper with live stick plots)
         if root.active-sub == 1: M3SubScreen {
             heading: @tr("Calibrate sticks");
+            back-label: @tr("Back");
             show-back: !root.expanded-width;
             bottom-inset: root.bottom-inset;
             back => { root.sub = 0; }
 
             M3Card {
+                background: M3Theme.surface-container-low;
                 height: cal-plots.preferred-height;
                 cal-plots := HorizontalLayout {
                     padding: 16px;
                     spacing: 20px;
-                    alignment: center;
 
                     M3StickView {
                         horizontal-stretch: 1;
@@ -606,7 +635,7 @@ export component ControllerPage inherits TabPage {
                 }
                 M3Button {
                     label: @tr("Calibrate center");
-                    icon: Icon.sticks;
+                    icon-source: @image-url("../../../../shared/ui/assets/material-symbols/joystick.svg");
                     fill: true;
                     enabled: root.ready && !root.range-active;
                     clicked => { root.calibrate-clicked(); }
@@ -687,11 +716,13 @@ export component ControllerPage inherits TabPage {
         // Sub 3: Bootloader status (CHECK-ONLY on Android)
         if root.active-sub == 3: M3SubScreen {
             heading: @tr("Bootloader status");
+            back-label: @tr("Back");
             show-back: !root.expanded-width;
             bottom-inset: root.bottom-inset;
             back => { root.sub = 0; }
 
             M3Card {
+                background: M3Theme.surface-container-low;
                 height: bl-badge.preferred-height;
                 bl-badge := VerticalLayout {
                     padding: 16px;
@@ -731,7 +762,7 @@ export component ControllerPage inherits TabPage {
                         control-height: 44px;
                         fill: true;
                         label: @tr("Check status");
-                        icon: Icon.refresh;
+                        icon: M3Symbol.refresh;
                         variant: ButtonVariant.filled;
                         enabled: root.mode-action-ready;
                         clicked => { root.unlock-check-clicked(); }
@@ -750,7 +781,7 @@ export component ControllerPage inherits TabPage {
                         control-height: 40px;
                         fill: true;
                         label: @tr("Unlock guide");
-                        icon: Icon.info;
+                        icon: M3Symbol.info;
                         variant: ButtonVariant.tonal;
                         clicked => { root.unlock-guide-clicked(); }
                     }
@@ -826,7 +857,7 @@ export component ControllerPage inherits TabPage {
                         M3Switch {
                             checked: root.unlock-acknowledged;
                             label: @tr("I understand: the unlock is one-time and irreversible");
-                            clicked => { root.toggle-unlock-acknowledged(); }
+                            toggled(_) => { root.toggle-unlock-acknowledged(); }
                         }
                     }
                 }
@@ -836,6 +867,7 @@ export component ControllerPage inherits TabPage {
         // Sub 4: Device information
         if root.active-sub == 4: M3SubScreen {
             heading: @tr("Device information");
+            back-label: @tr("Back");
             show-back: !root.expanded-width;
             bottom-inset: root.bottom-inset;
             back => { root.sub = 0; }
@@ -852,6 +884,7 @@ export component ControllerPage inherits TabPage {
         // Sub 5: Diagnostics (host packet log with Refresh / Copy / Clear)
         if root.active-sub == 5: M3SubScreen {
             heading: @tr("Diagnostics");
+            back-label: @tr("Back");
             show-back: !root.expanded-width;
             bottom-inset: root.bottom-inset;
             back => { root.sub = 0; }
@@ -862,7 +895,7 @@ export component ControllerPage inherits TabPage {
                     horizontal-stretch: 1;
                     control-height: 40px;
                     label: @tr("Refresh");
-                    icon: Icon.refresh;
+                    icon: M3Symbol.refresh;
                     variant: ButtonVariant.tonal;
                     shape: ButtonShape.leading;
                     enabled: root.ready;
@@ -872,7 +905,7 @@ export component ControllerPage inherits TabPage {
                     horizontal-stretch: 1;
                     control-height: 40px;
                     label: @tr("Copy");
-                    icon: Icon.copy;
+                    icon: M3Symbol.copy;
                     variant: ButtonVariant.tonal;
                     shape: ButtonShape.middle;
                     enabled: root.host-log-text != "";
@@ -882,7 +915,7 @@ export component ControllerPage inherits TabPage {
                     horizontal-stretch: 1;
                     control-height: 40px;
                     label: @tr("Clear");
-                    icon: Icon.trash;
+                    icon: M3Symbol.trash;
                     variant: ButtonVariant.tonal;
                     shape: ButtonShape.trailing;
                     enabled: root.ready;

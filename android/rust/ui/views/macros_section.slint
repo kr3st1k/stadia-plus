@@ -1,10 +1,10 @@
-import { M3Type, M3Body } from "../theme.slint";
-import { M3Button, ButtonShape, ButtonVariant } from "../components/m3_button.slint";
-import { M3CollapsibleSection } from "../components/m3_collapsible_section.slint";
-import { M3Slider } from "../components/m3_slider.slint";
-import { M3Segmented } from "../components/m3_segmented.slint";
-import { M3SwitchRow } from "../components/m3_switch_row.slint";
-import { M3ToggleChip } from "../components/m3_toggle_chip.slint";
+import { M3Type, M3Body } from "@material";
+import { M3Button, ButtonShape, ButtonVariant } from "@material";
+import { M3CollapsibleSection } from "@material";
+import { M3Slider } from "@material";
+import { M3Segmented } from "@material";
+import { M3SwitchRow } from "@material";
+import { M3ToggleChip } from "@material";
 import { Caption, TuningBits } from "common.slint";
 
 export component MacrosSection inherits M3CollapsibleSection {
@@ -45,7 +45,7 @@ export component MacrosSection inherits M3CollapsibleSection {
         checked: root.macro-enabled;
         label: @tr("Macro enabled");
         enabled: root.ready;
-        clicked => { root.macro-set-enabled(!root.macro-enabled); }
+        toggled(on) => { root.macro-set-enabled(on); }
     }
 
     Caption {

@@ -2421,6 +2421,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "material-slint-build"
+version = "0.1.0"
+source = "git+https://github.com/gdlbo/material-slint?rev=77ca66d#77ca66d844807561b2a9cdc16d60d5d798c05bf5"
+dependencies = [
+ "slint-build",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4004,6 +4012,7 @@ dependencies = [
  "futures",
  "i-slint-backend-android-activity",
  "jni 0.22.5",
+ "material-slint-build",
  "ndk-context",
  "slint",
  "slint-build",

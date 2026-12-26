@@ -1,11 +1,11 @@
 import { M3ScrollView } from "../components/m3_scroll_view.slint";
-import { M3Theme, M3Shape, M3Body, M3Label, M3Title, M3Code } from "../theme.slint";
-import { M3Card } from "../components/m3_card.slint";
-import { M3Control } from "../components/m3_control.slint";
-import { M3Button, ButtonVariant } from "../components/m3_button.slint";
+import { M3Theme, M3Shape, M3Body, M3Label, M3Title, M3Code } from "@material";
+import { M3Card } from "@material";
+import { M3Control } from "@material";
+import { M3Button, ButtonVariant, M3Symbol } from "@material";
 import { Icon, M3Icon } from "../../../shared/ui/m3_icon.slint";
 import { M3IconTile } from "../../../shared/ui/m3_icon_tile.slint";
-import { M3Checkbox } from "../components/m3_checkbox.slint";
+import { M3Checkbox } from "@material";
 import { FirmwareModeText } from "../../../shared/ui/firmware_mode.slint";
 import { TuningSection } from "tuning_section.slint";
 
@@ -257,6 +257,7 @@ export component ToolsView inherits M3ScrollView {
 
         // Advanced: FIELD_RETURN eFuse unlock (desktop-only, strictly gated)
         M3Card {
+            background: M3Theme.surface-container-low;
             border-radius: 20px;
             preferred-height: unlock-body.preferred-height;
 
@@ -361,7 +362,7 @@ export component ToolsView inherits M3ScrollView {
 
                         M3Button {
                             label: @tr("Copy guide link");
-                            icon: Icon.copy;
+                            icon: M3Symbol.copy;
                             variant: ButtonVariant.text;
                             clicked => {
                                 clipboard.text = root.unlock-guide-url;
