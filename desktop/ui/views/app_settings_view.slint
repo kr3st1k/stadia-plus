@@ -1,9 +1,9 @@
 import { M3ScrollView } from "../components/m3_scroll_view.slint";
-import { M3Theme, M3Body, M3Label, M3Title } from "../theme.slint";
-import { M3Card } from "../components/m3_card.slint";
-import { M3Segmented } from "../components/m3_segmented.slint";
-import { M3Select } from "../components/m3_select.slint";
-import { M3Switch } from "../components/m3_switch.slint";
+import { M3Theme, M3Body, M3Label, M3Title } from "@material";
+import { M3Card } from "@material";
+import { M3Segmented } from "@material";
+import { M3Select } from "@material";
+import { M3SwitchRow } from "@material";
 import { Divider } from "tuning_sticks.slint";
 
 // App Settings destination (gear at bottom of rail): theme, language, live pad pane, sources, about.
@@ -39,6 +39,7 @@ export component AppSettingsView inherits M3ScrollView {
 
         // Appearance
         M3Card {
+            background: M3Theme.surface-container-low;
             preferred-height: appearance.preferred-height;
 
             appearance := VerticalLayout {
@@ -89,7 +90,7 @@ export component AppSettingsView inherits M3ScrollView {
 
                 Divider {}
 
-                M3Switch {
+                M3SwitchRow {
                     label: @tr("Show live pad on Tuning & Buttons");
                     description: @tr("Keeps a compact controller diagram docked on the right side");
                     checked: root.live-pad-open;
@@ -103,6 +104,7 @@ export component AppSettingsView inherits M3ScrollView {
 
         // Sources (moved out of Firmware)
         M3Card {
+            background: M3Theme.surface-container-low;
             preferred-height: sources.preferred-height;
 
             sources := VerticalLayout {
@@ -165,6 +167,7 @@ export component AppSettingsView inherits M3ScrollView {
 
         // About
         M3Card {
+            background: M3Theme.surface-container-low;
             preferred-height: about.preferred-height;
 
             about := VerticalLayout {
@@ -191,6 +194,7 @@ export component AppSettingsView inherits M3ScrollView {
                             mouse-cursor: pointer;
                             clicked => { root.open-url(root.repo-url); }
                             repo-link := M3Body {
+                                width: parent.width;
                                 text: root.repo-url;
                                 font-size: 12px;
                                 color: M3Theme.primary;
@@ -209,6 +213,7 @@ export component AppSettingsView inherits M3ScrollView {
                             mouse-cursor: pointer;
                             clicked => { root.open-url("https://github.com/kr3st1k"); }
                             author-kr3st1k := M3Body {
+                                width: parent.width;
                                 text: "Kr3st1k";
                                 font-size: 12px;
                                 color: M3Theme.primary;
@@ -219,6 +224,7 @@ export component AppSettingsView inherits M3ScrollView {
                             mouse-cursor: pointer;
                             clicked => { root.open-url("https://github.com/gdlbo"); }
                             author-gdlbo := M3Body {
+                                width: parent.width;
                                 text: "gdlbo";
                                 font-size: 12px;
                                 color: M3Theme.primary;

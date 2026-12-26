@@ -1,18 +1,19 @@
 import { Palette } from "std-widgets.slint";
-import { M3Theme, M3Type, M3Motion, M3Density } from "theme.slint";
+import { M3Theme, M3Type, M3Motion, M3Density } from "@material";
 import { Icon } from "../../shared/ui/m3_icon.slint";
-import { M3Button, ButtonVariant } from "components/m3_button.slint";
-import { M3IconButton, IconButtonVariant } from "components/m3_icon_button.slint";
-import { M3Select } from "components/m3_select.slint";
-import { M3SecondaryTabs } from "components/m3_secondary_tabs.slint";
-import { M3OverflowMenu } from "components/m3_overflow_menu.slint";
+import { M3Symbol } from "@material";
+import { M3Button, ButtonVariant } from "@material";
+import { M3IconButton, IconButtonVariant } from "@material";
+import { M3Select } from "@material";
+import { M3SecondaryTabs } from "@material";
+import { M3OverflowMenu, M3MenuItem } from "@material";
 import { M3StatusBar } from "components/m3_status_bar.slint";
 import { FirmwareModeText } from "../../shared/ui/firmware_mode.slint";
-import { M3Tooltip } from "components/m3_tooltip.slint";
-import { M3LoadingIndicator, M3WavyProgress } from "../../shared/ui/m3_loading.slint";
+import { M3Tooltip } from "@material";
+import { M3LoadingIndicator, M3WavyProgress } from "@material";
 import { M3NavigationRail } from "components/m3_navigation_rail.slint";
-import { M3Dialog } from "components/m3_dialog.slint";
-import { M3Snackbar } from "components/m3_snackbar.slint";
+import { M3Dialog } from "@material";
+import { M3Snackbar } from "@material";
 import { TesterView, PadInput } from "views/tester_view.slint";
 import { SettingsView, DeviceAction } from "views/settings_view.slint";
 import { InputView } from "views/input_view.slint";
@@ -36,7 +37,16 @@ export component AppWindow inherits Window {
     background: M3Theme.surface;
     default-font-size: M3Type.body-medium;
     init => {
+        M3Theme.brand-primary-light = #D94426;
+        M3Theme.brand-on-primary-light = #FFFFFF;
+        M3Theme.brand-primary-container-light = #FFDBD1;
+        M3Theme.brand-on-primary-container-light = #3A0A00;
+        M3Theme.brand-primary-dark = #F05A38;
+        M3Theme.brand-on-primary-dark = #FFFFFF;
+        M3Theme.brand-primary-container-dark = #3A2420;
+        M3Theme.brand-on-primary-container-dark = #FFC7B9;
         M3Theme.system-dark = Palette.color-scheme != ColorScheme.light;
+        M3Theme.mode = 2;
         Palette.color-scheme = ColorScheme.dark;
     }
     animate background {
@@ -97,7 +107,7 @@ export component AppWindow inherits Window {
     callback pick-flashloader-slot(int);
     callback flash-now();
     public function show-notice(message: string) {
-        snackbar.show-message(message);
+        snackbar.show-message(message, false);
     }
     in property <string> tools-status: "";
     in property <[int]> tools-settings: [];
@@ -233,11 +243,11 @@ export component AppWindow inherits Window {
     } : { };
 
     public function show-notification(message: string) {
-        snackbar.show-message(message);
+        snackbar.show-message(message, false);
     }
 
     public function show-error-notification(message: string) {
-        snackbar.show-error(message);
+        snackbar.show-message(message, true);
     }
 
     public function focus-destination(index: int) {
@@ -407,12 +417,13 @@ export component AppWindow inherits Window {
                         VerticalLayout {
                             alignment: center;
                             M3OverflowMenu {
+                                label: @tr("More actions");
                                 enabled: root.device-ready && root.tools-settings.length >= 25;
                                 items: [
-                                    { label: @tr("Export code"), icon: Icon.copy, enabled: root.tools-settings.length >= 25, destructive: false },
-                                    { label: @tr("Import code"), icon: Icon.swap, enabled: root.device-ready, destructive: false },
-                                    { label: @tr("Copy to mode…"), icon: Icon.gamepad, enabled: root.tools-settings.length >= 36, destructive: false },
-                                    { label: @tr("Reset to defaults"), icon: Icon.restore, enabled: root.device-ready, destructive: true },
+                                    { label: @tr("Export code"), symbol: M3Symbol.copy, enabled: root.tools-settings.length >= 25, destructive: false },
+                                    { label: @tr("Import code"), symbol: M3Symbol.swap, enabled: root.device-ready, destructive: false },
+                                    { label: @tr("Copy to mode…"), symbol: M3Symbol.copy, enabled: root.tools-settings.length >= 36, destructive: false },
+                                    { label: @tr("Reset to defaults"), symbol: M3Symbol.restore, enabled: root.device-ready, destructive: true },
                                 ];
                                 item-clicked(index) => {
                                     if (index == 0) {
@@ -442,7 +453,7 @@ export component AppWindow inherits Window {
                             alignment: center;
                             M3Button {
                                 label: root.unsaved ? @tr("Save •") : @tr("Save");
-                                icon: Icon.save;
+                                icon: M3Symbol.save;
                                 variant: ButtonVariant.filled;
                                 control-height: 32px;
                                 enabled: root.device-ready;
@@ -459,7 +470,7 @@ export component AppWindow inherits Window {
                                 pad-toggle := M3IconButton {
                                     width: 32px;
                                     height: 32px;
-                                    icon: Icon.gamepad;
+                                    icon-source: @image-url("../../shared/ui/assets/material-symbols/sports_esports.svg");
                                     variant: (root.can-dock-live-pad ? root.live-pad-open : root.overlay-pad-open) ? IconButtonVariant.tonal : IconButtonVariant.standard;
                                     label: @tr("Toggle live pad");
                                     clicked => {
@@ -608,7 +619,7 @@ export component AppWindow inherits Window {
                         copy-to-profile(profile) => { root.tools-copy-to-profile(profile); }
                         export-record(values) => { return root.tools-export-record(values); }
                         import-record(text) => { return root.tools-import-record(text); }
-                        notify(message) => { snackbar.show-message(message); }
+                        notify(message) => { snackbar.show-message(message, false); }
                     }
 
                     ButtonsView {
@@ -698,7 +709,7 @@ export component AppWindow inherits Window {
                         unlock-post-verdict: root.unlock-post-verdict;
                         check-unlock-result => { root.unlock-check-result(); }
                         burn-fuse => { root.unlock-burn(); }
-                        notify(message) => { snackbar.show-message(message); }
+                        notify(message) => { snackbar.show-message(message, false); }
                         can-flash: !root.ble-busy && root.firmware-mode != "custom_ble" && !((root.firmware-mode == "sdp_locked" || root.firmware-mode == "sdp_unknown") && root.image-ready && !root.image-official);
                         flashloader-ready: root.flashloader-ready;
                         flashloader-loaded: root.flashloader-loaded;
@@ -725,13 +736,13 @@ export component AppWindow inherits Window {
                         host-lines: root.host-log-lines;
                         host-text: root.host-log-text;
                         filter(lines, query) => { root.filter-log(lines, query) }
-                        copied => { snackbar.show-message(@tr("Log copied")); }
+                        copied => { snackbar.show-message(@tr("Log copied"), false); }
                         host-log => { root.tools-host-log(); }
                         clear-host-log => { root.tools-clear-host-log(); }
                         clear => {
                             if (root.log-lines.length > 0) {
                                 root.clear-log-clicked();
-                                snackbar.show-message(@tr("Log cleared"));
+                                snackbar.show-message(@tr("Log cleared"), false);
                             }
                         }
                     }
@@ -754,7 +765,7 @@ export component AppWindow inherits Window {
                         live-pad-toggled(open) => { root.live-pad-toggled(open); }
                         input-chosen(index) => { root.tools-input-chosen(index); }
                         config-chosen(index) => { root.tools-config-chosen(index); }
-                        notify(message) => { snackbar.show-message(message); }
+                        notify(message) => { snackbar.show-message(message, false); }
                         open-url(url) => { root.open-url(url); }
                     }
                 }
@@ -817,7 +828,9 @@ export component AppWindow inherits Window {
     }
 
     snackbar := M3Snackbar {
-        width: min(self.preferred-width, root.width - 2 * root.page-inset);
+        width: min(420px, root.width - 2 * root.page-inset);
+        has-close-button: true;
+        close-label: @tr("Dismiss");
         x: root.width - self.width - root.page-inset;
         y: root.height - root.status-bar-height - self.height - (self.showing ? 12px : 6px);
     }
@@ -842,7 +855,8 @@ export component AppWindow inherits Window {
                 @tr("The controller will disconnect and enter Serial Download Protocol mode for firmware updates"));
             confirm-label: root.pending-action == DeviceAction.reset ? @tr("Factory reset") :
                 (root.pending-action == DeviceAction.defaults ? @tr("Reset tuning") : @tr("Reboot to SDP"));
-            icon: root.pending-action == DeviceAction.reboot ? Icon.chip : Icon.restore;
+            cancel-label: @tr("Cancel");
+            icon: root.pending-action == DeviceAction.reboot ? M3Symbol.warning : M3Symbol.restore;
             destructive: root.pending-action != DeviceAction.reboot;
             ready: root.device-ready;
 
@@ -865,7 +879,8 @@ export component AppWindow inherits Window {
             heading: @tr("Install firmware?");
             detail: @tr("Write {}?\n\n{}. This erases the selected partition, writes the image and restarts the controller. Keep the USB cable connected until installation finishes", root.flash-target, root.firmware-mode == "custom_usb" ? @tr("The controller will restart into update mode automatically") : FirmwareModeText.can-restart(root.firmware-mode) ? @tr("The controller is ready for installation") : @tr("The app cannot reboot a stock controller by itself: follow the SDP steps in the guide now — it will wait for the controller"));
             confirm-label: @tr("Install firmware");
-            icon: Icon.chip;
+            cancel-label: @tr("Cancel");
+            icon: M3Symbol.warning;
             destructive: false;
             ready: root.image-ready && !root.flash-busy;
 

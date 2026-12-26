@@ -1,9 +1,9 @@
 import { M3ScrollView } from "../components/m3_scroll_view.slint";
-import { M3Theme, M3Shape, M3Body, M3Label, M3Title, M3Motion } from "../theme.slint";
-import { M3Card } from "../components/m3_card.slint";
-import { M3Select } from "../components/m3_select.slint";
+import { M3Theme, M3Shape, M3Body, M3Label, M3Title, M3Motion } from "@material";
+import { M3Card } from "@material";
+import { M3Select } from "@material";
 import { M3Slider } from "../components/m3_slider.slint";
-import { M3Button, ButtonShape, ButtonVariant } from "../components/m3_button.slint";
+import { M3Button, ButtonShape, ButtonVariant } from "@material";
 import { Icon, M3Icon } from "../../../shared/ui/m3_icon.slint";
 import { PadGuide } from "../../../shared/ui/pad_guide.slint";
 import { Keys, Hint, ChipGrid } from "tuning_sticks.slint";
@@ -133,6 +133,7 @@ export component ButtonsView inherits M3ScrollView {
         spacing: 12px;
 
         if !root.connected || !root.ready: M3Card {
+            background: M3Theme.surface-container-low;
             preferred-height: notice.preferred-height;
             notice := VerticalLayout {
                 padding: 16px;
@@ -151,6 +152,7 @@ export component ButtonsView inherits M3ScrollView {
 
         // Tab 0: Remap (16 physical buttons, 2 columns at >=680px)
         if root.tab == 0 && root.ready: M3Card {
+            background: M3Theme.surface-container-low;
             preferred-height: remap-body.preferred-height;
 
             remap-body := VerticalLayout {
@@ -258,6 +260,7 @@ export component ButtonsView inherits M3ScrollView {
 
         // Tab 1: Turbo
         if root.tab == 1 && root.ready: M3Card {
+            background: M3Theme.surface-container-low;
             preferred-height: turbo-body.preferred-height;
 
             turbo-body := VerticalLayout {
@@ -342,6 +345,7 @@ export component ButtonsView inherits M3ScrollView {
             }
 
             if !root.macro-supported: M3Card {
+                background: M3Theme.surface-container-low;
                 preferred-height: macro-hint.preferred-height;
                 macro-hint := VerticalLayout {
                     padding: 16px;

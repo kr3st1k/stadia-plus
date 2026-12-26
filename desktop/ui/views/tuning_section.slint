@@ -1,10 +1,11 @@
-import { M3Theme, M3Shape, M3Body, M3Title, M3Motion } from "../theme.slint";
-import { M3Card } from "../components/m3_card.slint";
-import { M3Control } from "../components/m3_control.slint";
+import { M3Theme, M3Shape, M3Body, M3Title, M3Motion } from "@material";
+import { M3Card } from "@material";
+import { M3Control } from "@material";
 import { Icon, M3Icon } from "../../../shared/ui/m3_icon.slint";
 import { M3IconTile } from "../../../shared/ui/m3_icon_tile.slint";
 
 export component TuningSection inherits M3Card {
+    background: M3Theme.surface-container-low;
     in property <string> title;
     in property <string> summary;
     in property <Icon> icon: Icon.none;

@@ -5,10 +5,11 @@ import {
     M3Type,
     M3Label,
     M3Code,
-} from "../theme.slint";
-import { M3Button, ButtonVariant } from "../components/m3_button.slint";
-import { M3Card, M3Section } from "../components/m3_card.slint";
-import { M3Segmented } from "../components/m3_segmented.slint";
+} from "@material";
+import { M3Button, ButtonVariant } from "@material";
+import { M3Card } from "@material";
+import { M3Section } from "common.slint";
+import { M3Segmented } from "@material";
 import { M3AxisBar } from "../components/m3_axis_bar.slint";
 import { M3StickView } from "../components/m3_stick_view.slint";
 import { StadiaPad } from "../../../../shared/ui/stadia_pad.slint";
@@ -95,7 +96,9 @@ export component TestPage inherits Page {
         spacing: 12px;
 
         M3Card {
-            horizontal-stretch: 1;
+            background: M3Theme.surface-container-low;
+            horizontal-stretch: 3;
+            preferred-width: 0px;
             height: pad-card-w.preferred-height;
 
             pad-card-w := VerticalLayout {
@@ -147,12 +150,13 @@ export component TestPage inherits Page {
         }
 
         M3Section {
-            horizontal-stretch: 1;
+            horizontal-stretch: 2;
+            preferred-width: 0px;
+            min-width: 240px;
             heading: @tr("Sticks and triggers");
 
             HorizontalLayout {
                 spacing: 16px;
-                alignment: center;
 
                 M3StickView {
                     horizontal-stretch: 1;
@@ -222,6 +226,7 @@ export component TestPage inherits Page {
         spacing: 12px;
 
         M3Card {
+            background: M3Theme.surface-container-low;
             height: pad-card.preferred-height;
 
             pad-card := VerticalLayout {

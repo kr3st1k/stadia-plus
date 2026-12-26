@@ -5,18 +5,18 @@ import {
     M3Motion,
     M3BackGesture,
     M3Body,
-} from "../theme.slint";
-import { M3Button, ButtonShape, ButtonVariant } from "../components/m3_button.slint";
-import { M3Card } from "../components/m3_card.slint";
+} from "@material";
+import { M3Button, ButtonShape, ButtonVariant } from "@material";
+import { M3Card } from "@material";
 import { Icon, M3Icon } from "../../../../shared/ui/m3_icon.slint";
-import { M3Slider } from "../components/m3_slider.slint";
-import { M3RangeSlider } from "../components/m3_range_slider.slint";
-import { M3Segmented } from "../components/m3_segmented.slint";
-import { M3SwitchRow } from "../components/m3_switch_row.slint";
-import { M3ToggleChip } from "../components/m3_toggle_chip.slint";
-import { M3ListItem } from "../components/m3_list_item.slint";
+import { M3Slider } from "@material";
+import { M3RangeSlider } from "@material";
+import { M3Segmented } from "@material";
+import { M3SwitchRow } from "@material";
+import { M3ToggleChip } from "@material";
+import { M3ListItem } from "@material";
 import { M3AxisBar } from "../components/m3_axis_bar.slint";
-import { M3SubScreen } from "../components/m3_sub_screen.slint";
+import { M3SubScreen } from "@material";
 import { Page, TabPage, Caption, IconTile, TuningBits } from "common.slint";
 
 // Category list -> detail screens (replaces the long accordion).
@@ -101,6 +101,7 @@ export component TuningPage inherits TabPage {
                 alignment: center;
 
                 M3Card {
+                    background: M3Theme.surface-container-low;
                     width: min(root.width - 32px, 440px);
                     height: empty-card.preferred-height;
 
@@ -157,7 +158,9 @@ export component TuningPage inherits TabPage {
 
             M3ListItem {
                 first: true;
-                icon: Icon.sticks;
+                last: false;
+                chevron: true;
+                icon-source: @image-url("../../../../shared/ui/assets/material-symbols/joystick.svg");
                 label: @tr("Sticks");
                 supporting: root.has-tuning
                     ? @tr("Deadzone") + " " + root.tuning-value(1) + "% · " + root.curve-name(root.tuning-value(2))
@@ -166,7 +169,10 @@ export component TuningPage inherits TabPage {
             }
 
             M3ListItem {
-                icon: Icon.bolt;
+                first: false;
+                last: false;
+                chevron: true;
+                icon-source: @image-url("../../../../shared/ui/assets/material-symbols/bolt.svg");
                 label: @tr("Triggers");
                 supporting: root.has-tuning
                     ? root.tuning-value(3) + "–" + root.tuning-value(4) + "%"
@@ -176,8 +182,10 @@ export component TuningPage inherits TabPage {
             }
 
             M3ListItem {
+                first: false;
                 last: !root.has-socd;
-                icon: Icon.vibration;
+                chevron: true;
+                icon-source: @image-url("../../../../shared/ui/assets/material-symbols/vibration.svg");
                 label: @tr("Vibration, light and power");
                 supporting: root.has-tuning
                     ? root.tuning-value(5) + "% · " + @tr("LED") + " " + root.tuning-value(0)
@@ -186,8 +194,10 @@ export component TuningPage inherits TabPage {
             }
 
             if root.has-socd: M3ListItem {
+                first: false;
                 last: true;
-                icon: Icon.gamepad;
+                chevron: true;
+                icon-source: @image-url("../../../../shared/ui/assets/material-symbols/sports_esports.svg");
                 label: @tr("D-pad SOCD");
                 supporting: root.has-tuning && root.socd-mode >= 0 && root.socd-mode < root.socd-options.length
                     ? root.socd-options[root.socd-mode] : "";
@@ -231,6 +241,7 @@ export component TuningPage inherits TabPage {
         // Detail 0: Sticks
         if root.active-detail == 0: M3SubScreen {
             heading: @tr("Sticks");
+            back-label: @tr("Back");
             show-back: !root.expanded-width;
             bottom-space: root.unsaved ? 116px : 24px;
             bottom-inset: root.bottom-inset;
@@ -321,7 +332,7 @@ export component TuningPage inherits TabPage {
             if root.has-extended-tuning: M3SwitchRow {
                 label: @tr("Same for both sticks");
                 checked: root.link-sticks;
-                clicked => { root.link-sticks = !root.link-sticks; }
+                toggled(on) => { root.link-sticks = on; }
             }
 
             M3Slider {
@@ -391,6 +402,7 @@ export component TuningPage inherits TabPage {
         // Detail 1: Triggers
         if root.active-detail == 1: M3SubScreen {
             heading: @tr("Triggers");
+            back-label: @tr("Back");
             show-back: !root.expanded-width;
             bottom-space: root.unsaved ? 116px : 24px;
             bottom-inset: root.bottom-inset;
@@ -424,6 +436,7 @@ export component TuningPage inherits TabPage {
         // Detail 2: Vibration, light and power (clean single Test left/right row)
         if root.active-detail == 2: M3SubScreen {
             heading: @tr("Vibration, light and power");
+            back-label: @tr("Back");
             show-back: !root.expanded-width;
             bottom-space: root.unsaved ? 116px : 24px;
             bottom-inset: root.bottom-inset;
@@ -496,7 +509,7 @@ export component TuningPage inherits TabPage {
                     description: @tr("Short vibrations and amber flashes at 15% and 5%");
                     checked: TuningBits.has-bit(root.options, 1);
                     enabled: root.ready;
-                    clicked => { root.set-option-clicked(1, !TuningBits.has-bit(root.options, 1)); }
+                    toggled(on) => { root.set-option-clicked(1, on); }
                 }
 
                 if TuningBits.has-bit(root.options-supported, 8): M3SwitchRow {
@@ -504,7 +517,7 @@ export component TuningPage inherits TabPage {
                     description: @tr("USB headphone audio drives the motors while the game sends no vibration of its own. Not in DualSense mode");
                     checked: TuningBits.has-bit(root.options, 8);
                     enabled: root.ready;
-                    clicked => { root.set-option-clicked(8, !TuningBits.has-bit(root.options, 8)); }
+                    toggled(on) => { root.set-option-clicked(8, on); }
                 }
 
                 if TuningBits.has-bit(root.options-supported, 4): M3SwitchRow {
@@ -514,7 +527,7 @@ export component TuningPage inherits TabPage {
                         : @tr("Locks profile switching, tuning and auto-repeat. Unlock with Capture + Options + Menu held 2 s on the controller");
                     checked: TuningBits.has-bit(root.options, 4);
                     enabled: root.ready;
-                    clicked => { root.set-option-clicked(4, !TuningBits.has-bit(root.options, 4)); }
+                    toggled(on) => { root.set-option-clicked(4, on); }
                 }
 
                 if TuningBits.has-bit(root.options-supported, 2): M3SwitchRow {
@@ -524,7 +537,7 @@ export component TuningPage inherits TabPage {
                         : @tr("Adds a USB serial console with logs for troubleshooting. The controller reconnects when you switch it");
                     checked: TuningBits.has-bit(root.options, 2);
                     enabled: root.ready;
-                    clicked => { root.set-option-clicked(2, !TuningBits.has-bit(root.options, 2)); }
+                    toggled(on) => { root.set-option-clicked(2, on); }
                 }
             }
         }
@@ -532,6 +545,7 @@ export component TuningPage inherits TabPage {
         // Detail 3: D-pad SOCD
         if root.active-detail == 3: M3SubScreen {
             heading: @tr("D-pad SOCD");
+            back-label: @tr("Back");
             show-back: !root.expanded-width;
             bottom-space: root.unsaved ? 116px : 24px;
             bottom-inset: root.bottom-inset;

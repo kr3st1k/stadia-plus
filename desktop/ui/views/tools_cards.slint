@@ -1,7 +1,7 @@
-import { M3Theme, M3Shape, M3Body, M3Label, M3Title, M3Code } from "../theme.slint";
-import { M3Card } from "../components/m3_card.slint";
-import { M3Control } from "../components/m3_control.slint";
-import { M3Button, ButtonVariant } from "../components/m3_button.slint";
+import { M3Theme, M3Shape, M3Body, M3Label, M3Title, M3Code } from "@material";
+import { M3Card } from "@material";
+import { M3Control } from "@material";
+import { M3Button, ButtonVariant } from "@material";
 import { Icon, M3Icon } from "../../../shared/ui/m3_icon.slint";
 import { FirmwareModeText } from "../../../shared/ui/firmware_mode.slint";
 
@@ -57,6 +57,7 @@ component StatusCheckDot inherits Rectangle {
 }
 
 export component FirmwareImageCard inherits M3Card {
+    background: M3Theme.surface-container-low;
     in property <string> file-name;
     in property <string> file-report;
     in property <bool> checking-file;
@@ -247,6 +248,7 @@ export component FirmwareImageCard inherits M3Card {
 }
 
 export component FlashloaderCard inherits M3Card {
+    background: M3Theme.surface-container-low;
     in property <bool> image-ready;
     in property <bool> flashloader-ready;
     in property <[bool]> flashloader-loaded;
@@ -395,6 +397,7 @@ export component FlashloaderCard inherits M3Card {
 }
 
 export component ControllerStateCard inherits M3Card {
+    background: M3Theme.surface-container-low;
     in property <string> firmware-mode;
     in property <string> installed;
     in property <bool> image-ready;
@@ -542,6 +545,7 @@ export component ControllerStateCard inherits M3Card {
 }
 
 export component InstallFirmwareCard inherits M3Card {
+    background: M3Theme.surface-container-low;
     in property <bool> image-ready;
     in property <bool> image-official;
     in property <bool> flashloader-ready;

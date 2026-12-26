@@ -1,8 +1,8 @@
 import { M3ScrollView } from "../components/m3_scroll_view.slint";
 import { SmoothAxis } from "../../../shared/ui/motion.slint";
-import { M3Theme, M3Shape, M3Body, M3Title, M3Code, M3Motion } from "../theme.slint";
-import { M3Card } from "../components/m3_card.slint";
-import { M3Button, ButtonVariant } from "../components/m3_button.slint";
+import { M3Theme, M3Shape, M3Body, M3Title, M3Code, M3Motion } from "@material";
+import { M3Card } from "@material";
+import { M3Button, ButtonVariant } from "@material";
 import { M3AxisBar } from "../components/m3_axis_bar.slint";
 import { Icon } from "../../../shared/ui/m3_icon.slint";
 import { M3IconTile } from "../../../shared/ui/m3_icon_tile.slint";
@@ -140,6 +140,7 @@ export component InputView inherits M3ScrollView {
                 spacing: 14px;
 
                 M3Card {
+                    background: M3Theme.surface-container-low;
                     preferred-height: plots-wide.preferred-height;
                     plots-wide := VerticalLayout {
                         padding: 16px;
@@ -205,6 +206,7 @@ export component InputView inherits M3ScrollView {
                 }
 
                 M3Card {
+                    background: M3Theme.surface-container-low;
                     preferred-height: axes-wide.preferred-height;
                     axes-wide := VerticalLayout {
                         padding: 16px;
@@ -278,6 +280,7 @@ export component InputView inherits M3ScrollView {
             }
 
             M3Card {
+                background: M3Theme.surface-container-low;
                 preferred-height: plots-narrow.preferred-height;
                 plots-narrow := VerticalLayout {
                     padding: 16px;

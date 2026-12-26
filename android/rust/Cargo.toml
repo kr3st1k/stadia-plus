@@ -19,7 +19,7 @@ opt-level = 2
 
 [dependencies]
 stadia-core = { path = "../../shared/core" }
-slint = { version = "1.8", default-features = false, features = ["std", "accessibility", "compat-1-2"] }
+slint = { version = "1.19.1", default-features = false, features = ["std", "accessibility", "compat-1-2", "compat-1-18"] }
 i-slint-backend-android-activity = { version = "1.19.1", features = ["aa-06", "game-activity"] }
 btleplug = "0.13"
 futures = "0.3"
@@ -32,4 +32,5 @@ btleplug = { path = "vendor/btleplug" }
 i-slint-backend-android-activity = { path = "vendor/i-slint-backend-android-activity" }
 
 [build-dependencies]
-slint-build = "1.8"
+material-slint-build = { git = "https://github.com/gdlbo/material-slint", rev = "1179b5a" }
+slint-build = "1.19.1"

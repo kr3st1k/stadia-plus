@@ -1,13 +1,13 @@
 import { M3ScrollView } from "../components/m3_scroll_view.slint";
-import { M3Theme, M3Shape, M3Label, M3Title, M3Body } from "../theme.slint";
-import { M3Card } from "../components/m3_card.slint";
+import { M3Theme, M3Shape, M3Label, M3Title, M3Body, M3Symbol } from "@material";
+import { M3Card } from "@material";
 import {
     M3Button,
     ButtonVariant,
     ButtonShape,
-} from "../components/m3_button.slint";
+} from "@material";
 import { M3ModeItem } from "../components/m3_mode_item.slint";
-import { M3Switch } from "../components/m3_switch.slint";
+import { M3SwitchRow } from "@material";
 import { Icon } from "../../../shared/ui/m3_icon.slint";
 import { M3IconTile } from "../../../shared/ui/m3_icon_tile.slint";
 import { PadGuide } from "../../../shared/ui/pad_guide.slint";
@@ -157,6 +157,7 @@ export component SettingsView inherits M3ScrollView {
 
         // Hero status & connection card
         connection := M3Card {
+            background: M3Theme.surface-container-low;
             preferred-height: conn-content.preferred-height;
 
             conn-content := Rectangle {
@@ -218,9 +219,9 @@ export component SettingsView inherits M3ScrollView {
                         horizontal-stretch: 0;
                         accessible-label: @tr("Connect (USB HID)");
                         label: @tr("Connect (USB HID)");
-                        icon: Icon.usb;
+                        icon-source: @image-url("../../../shared/ui/assets/material-symbols/usb.svg");
                         variant: ButtonVariant.filled;
-                        shape: ButtonShape.standard;
+                        shape: ButtonShape.standalone;
                         enabled: root.active && !root.ble-busy;
                         clicked => { root.connect(); }
                     }
@@ -229,9 +230,9 @@ export component SettingsView inherits M3ScrollView {
                         horizontal-stretch: 0;
                         accessible-label: @tr("Connect Bluetooth");
                         label: root.ble-busy ? @tr("Scanning Bluetooth…") : @tr("Connect Bluetooth");
-                        icon: Icon.bluetooth;
+                        icon-source: @image-url("../../../shared/ui/assets/material-symbols/bluetooth.svg");
                         variant: ButtonVariant.tonal;
-                        shape: ButtonShape.standard;
+                        shape: ButtonShape.standalone;
                         enabled: root.active && !root.ble-busy;
                         clicked => { root.scan(); }
                     }
@@ -239,9 +240,9 @@ export component SettingsView inherits M3ScrollView {
                     if root.connected: M3Button {
                         horizontal-stretch: 0;
                         label: @tr("Refresh");
-                        icon: Icon.refresh;
+                        icon: M3Symbol.refresh;
                         variant: ButtonVariant.outlined;
-                        shape: ButtonShape.standard;
+                        shape: ButtonShape.standalone;
                         enabled: root.active && !root.ble-busy;
                         clicked => { root.refresh(); }
                     }
@@ -259,6 +260,7 @@ export component SettingsView inherits M3ScrollView {
                 spacing: 14px;
 
                 modes-card-wide := M3Card {
+                    background: M3Theme.surface-container-low;
                     preferred-height: modes-wide-content.preferred-height;
 
                     modes-wide-content := VerticalLayout {
@@ -310,6 +312,7 @@ export component SettingsView inherits M3ScrollView {
                 }
 
                 M3Card {
+                    background: M3Theme.surface-container-low;
                     preferred-height: details-wide-content.preferred-height;
 
                     details-wide-content := VerticalLayout {
@@ -380,6 +383,7 @@ export component SettingsView inherits M3ScrollView {
                 spacing: 14px;
 
                 if root.options >= 0: M3Card {
+                    background: M3Theme.surface-container-low;
                     preferred-height: options-wide-content.preferred-height;
 
                     options-wide-content := VerticalLayout {
@@ -402,7 +406,7 @@ export component SettingsView inherits M3ScrollView {
                             }
                         }
 
-                        M3Switch {
+                        M3SwitchRow {
                             label: @tr("Low battery warning");
                             description: @tr("Short vibrations and amber flashes at 15% and 5%");
                             checked: Math.mod(root.options, 2) == 1;
@@ -410,7 +414,7 @@ export component SettingsView inherits M3ScrollView {
                             toggled(on) => { root.set-option(1, on); }
                         }
 
-                        if Math.mod(floor(root.options-supported / 2), 2) == 1: M3Switch {
+                        if Math.mod(floor(root.options-supported / 2), 2) == 1: M3SwitchRow {
                             label: @tr("Debug mode");
                             description: root.console-active
                                 ? @tr("A USB serial console (COM port) with logs is active. Turn off for everyday play")
@@ -420,7 +424,7 @@ export component SettingsView inherits M3ScrollView {
                             toggled(on) => { root.set-option(2, on); }
                         }
 
-                        if Math.mod(floor(root.options-supported / 4), 2) == 1: M3Switch {
+                        if Math.mod(floor(root.options-supported / 4), 2) == 1: M3SwitchRow {
                             label: @tr("Tournament lock");
                             description: Math.mod(floor(root.options / 4), 2) == 1
                                 ? @tr("Profile, tuning and auto-repeat are locked. Hold Capture + Options + Menu on the controller for 2 s to unlock")
@@ -441,6 +445,7 @@ export component SettingsView inherits M3ScrollView {
             spacing: 12px;
 
             modes-section := M3Card {
+                background: M3Theme.surface-container-low;
                 preferred-height: modes-content.preferred-height;
 
                 modes-content := VerticalLayout {
@@ -494,6 +499,7 @@ export component SettingsView inherits M3ScrollView {
             }
 
             if root.options >= 0: M3Card {
+                background: M3Theme.surface-container-low;
                 preferred-height: options-content.preferred-height;
 
                 options-content := VerticalLayout {
@@ -518,7 +524,7 @@ export component SettingsView inherits M3ScrollView {
                         }
                     }
 
-                    M3Switch {
+                    M3SwitchRow {
                         label: @tr("Low battery warning");
                         description: @tr("Short vibrations and amber flashes at 15% and 5%");
                         checked: Math.mod(root.options, 2) == 1;
@@ -526,7 +532,7 @@ export component SettingsView inherits M3ScrollView {
                         toggled(on) => { root.set-option(1, on); }
                     }
 
-                    if Math.mod(floor(root.options-supported / 2), 2) == 1: M3Switch {
+                    if Math.mod(floor(root.options-supported / 2), 2) == 1: M3SwitchRow {
                         label: @tr("Debug mode");
                         description: root.console-active
                             ? @tr("A USB serial console (COM port) with logs is active. Turn off for everyday play")
@@ -536,7 +542,7 @@ export component SettingsView inherits M3ScrollView {
                         toggled(on) => { root.set-option(2, on); }
                     }
 
-                    if Math.mod(floor(root.options-supported / 4), 2) == 1: M3Switch {
+                    if Math.mod(floor(root.options-supported / 4), 2) == 1: M3SwitchRow {
                         label: @tr("Tournament lock");
                         description: Math.mod(floor(root.options / 4), 2) == 1
                             ? @tr("Profile, tuning and auto-repeat are locked. Hold Capture + Options + Menu on the controller for 2 s to unlock")
@@ -549,6 +555,7 @@ export component SettingsView inherits M3ScrollView {
             }
 
             M3Card {
+                background: M3Theme.surface-container-low;
                 preferred-height: details-narrow-content.preferred-height;
 
                 details-narrow-content := VerticalLayout {
@@ -597,6 +604,7 @@ export component SettingsView inherits M3ScrollView {
             alignment: start;
 
             actions := M3Card {
+                background: M3Theme.surface-container-low;
                 width: root.two-col
                     ? min(sections.width - 12px, max((sections.width - 12px - 14px) / 2, actions-content.preferred-width))
                     : sections.width - 12px;
@@ -613,8 +621,8 @@ export component SettingsView inherits M3ScrollView {
                     M3Button {
                         horizontal-stretch: 0;
                         label: @tr("Save to flash");
-                        icon: Icon.save;
-                        shape: ButtonShape.standard;
+                        icon: M3Symbol.save;
+                        shape: ButtonShape.standalone;
                         variant: ButtonVariant.tonal;
                         enabled: root.active && root.device-ready;
                         clicked => { root.save(); }
@@ -622,8 +630,8 @@ export component SettingsView inherits M3ScrollView {
                     reboot := M3Button {
                         horizontal-stretch: 0;
                         label: root.can-restart ? @tr("Reboot normally") : @tr("Reboot to SDP");
-                        icon: Icon.chip;
-                        shape: ButtonShape.standard;
+                        icon-source: @image-url("../../../shared/ui/assets/material-symbols/memory.svg");
+                        shape: ButtonShape.standalone;
                         variant: ButtonVariant.tonal;
                         enabled: root.active && !root.ble-busy && !root.flash-busy && (root.can-restart || root.device-ready);
                         clicked => {
@@ -637,8 +645,8 @@ export component SettingsView inherits M3ScrollView {
                     reset := M3Button {
                         horizontal-stretch: 0;
                         label: @tr("Factory reset");
-                        icon: Icon.restore;
-                        shape: ButtonShape.standard;
+                        icon: M3Symbol.restore;
+                        shape: ButtonShape.standalone;
                         variant: ButtonVariant.danger;
                         enabled: root.active && root.device-ready;
                         clicked => { root.request-confirmation(DeviceAction.reset); }

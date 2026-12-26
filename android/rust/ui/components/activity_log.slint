@@ -9,14 +9,14 @@ import {
     M3Body,
     M3Label,
     M3Code,
-} from "../theme.slint";
+} from "@material";
 import { Icon, M3Icon } from "../../../../shared/ui/m3_icon.slint";
-import { M3Button, ButtonVariant } from "m3_button.slint";
-import { M3IconButton } from "m3_icon_button.slint";
-import { M3Segmented } from "m3_segmented.slint";
-import { M3Divider } from "m3_card.slint";
-import { M3Dialog } from "m3_dialog.slint";
-import { M3Snackbar } from "m3_snackbar.slint";
+import { M3Button, ButtonVariant } from "@material";
+import { M3IconButton } from "@material";
+import { M3Segmented } from "@material";
+import { M3Divider } from "@material";
+import { M3SheetDialog, M3Symbol } from "@material";
+import { M3Snackbar } from "@material";
 import { M3Tooltip } from "m3_tooltip.slint";
 
 export struct LogEntry { time: string, message: string, error: bool}
@@ -61,7 +61,7 @@ component EntryRow inherits VerticalLayout {
         }
 
         M3IconButton {
-            icon: Icon.copy;
+            icon: M3Symbol.copy;
             label: @tr("Copy entry");
             clicked => {
                 root.copy();
@@ -176,7 +176,7 @@ export component ActivityLog inherits FocusScope {
 
                 back-button := M3IconButton {
                     suppress-click-after-long-press: true;
-                    icon: Icon.chevron_left;
+                    icon: M3Symbol.chevron_left;
                     label: @tr("Back");
                     clicked => {
                         root.go-back();
@@ -198,7 +198,7 @@ export component ActivityLog inherits FocusScope {
 
                 copy-button := M3IconButton {
                     suppress-click-after-long-press: true;
-                    icon: Icon.copy;
+                    icon: M3Symbol.copy;
                     label: @tr("Copy results");
                     enabled: root.entries.length > 0;
                     clicked => {
@@ -213,7 +213,7 @@ export component ActivityLog inherits FocusScope {
 
                 clear-button := M3IconButton {
                     suppress-click-after-long-press: true;
-                    icon: Icon.trash;
+                    icon: M3Symbol.trash;
                     label: @tr("Clear log");
                     enabled: root.total > 0;
                     clicked => {
@@ -291,6 +291,8 @@ export component ActivityLog inherits FocusScope {
             }
 
             M3Button {
+                horizontal-stretch: 0;
+                width: self.min-width;
                 label: @tr("Share results");
                 variant: ButtonVariant.text;
                 enabled: root.entries.length > 0;
@@ -412,7 +414,7 @@ export component ActivityLog inherits FocusScope {
         y: root.content-bottom - self.height - 16px;
     }
 
-    M3Dialog {
+    M3SheetDialog {
         open: root.confirming-clear;
         back-preview: root.back-preview && root.confirming-clear;
         width: root.width;
@@ -423,7 +425,8 @@ export component ActivityLog inherits FocusScope {
         heading: @tr("Clear activity log?");
         detail: @tr("All entries will be deleted, including those hidden by filters");
         confirm-label: @tr("Clear");
-        icon: Icon.trash;
+        cancel-label: @tr("Cancel");
+        icon: M3Symbol.trash;
         destructive: true;
         cancelled => {
             root.go-back();

@@ -2809,6 +2809,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "material-slint-build"
+version = "0.1.0"
+source = "git+https://github.com/gdlbo/material-slint?rev=1179b5a#1179b5a873e3e00c80bc6faf0034e2c2e3130fdf"
+dependencies = [
+ "slint-build",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4541,6 +4549,7 @@ dependencies = [
  "btleplug",
  "futures",
  "hidapi",
+ "material-slint-build",
  "rfd",
  "sha2",
  "slint",
