@@ -36,7 +36,7 @@ uuid = { version = "1", optional = true }
 sha2 = { version = "0.11", optional = true }
 
 [build-dependencies]
-material-slint-build = { git = "https://github.com/gdlbo/material-slint", rev = "77ca66d" }
+material-slint-build = { git = "https://github.com/gdlbo/material-slint", rev = "43bbae4" }
 slint-build = "1.19.1"
 
 [target.'cfg(windows)'.dependencies]
