@@ -1051,14 +1051,15 @@ msgstr "正在检测处理器…"
 msgid "Detecting the flash chip…"
 msgstr "正在检测闪存芯片…"
 
-msgid "Writing the bootloader region…"
-msgstr "正在写入引导程序区域…"
 
 msgid "Erased {} of {} bytes"
 msgstr "已擦除 {} / {} 字节"
 
 msgid "Wrote {} of {} bytes"
 msgstr "已写入 {} / {} 字节"
+
+msgid "Verified {} of {} bytes"
+msgstr "已校验 {} / {} 字节"
 
 msgid "Restarting the controller…"
 msgstr "正在重启手柄…"
@@ -2123,6 +2124,12 @@ msgstr "已请求重启"
 
 msgid "Connect one controller in update mode at a time"
 msgstr "请一次仅连接一个处于更新模式的手柄"
+
+msgid "A flashloader is already running, but the controller lock state was not verified in this session. Power the controller off fully, re-enter update mode, and install again"
+msgstr "flashloader 已在运行，但本次会话未验证手柄的锁定状态。请将手柄完全关机，重新进入更新模式后再安装"
+
+msgid "Battery too low for update mode: charge the controller, then try again"
+msgstr "电量过低，无法进入更新模式：请为手柄充电后重试"
 
 msgid "No controller in update mode on USB"
 msgstr "未通过 USB 检测到处于更新模式的手柄"

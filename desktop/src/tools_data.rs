@@ -238,44 +238,26 @@ fn hex_lower(bytes: &[u8]) -> String {
 }
 
 fn image_from_bytes(bytes: &[u8], filename: String) -> io::Result<FlashImage> {
-    if bytes.len() as u64 != IMAGE_SIZE {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            tf("Expected a {}-byte image", &[&IMAGE_SIZE]),
-        ));
-    }
+    // Same validation as the write path (`stadia_core::flasher`), so the
+    // picker cannot accept an image the flasher would reject.
+    let target = stadia_core::flasher::image_target(bytes).map_err(|error| {
+        use stadia_core::flasher::ImageError;
+        let message = match error {
+            ImageError::WrongSize(_) => tf("Expected a {}-byte image", &[&IMAGE_SIZE]),
+            ImageError::BootloaderImage => {
+                t("Bootloader images are not supported; choose an application image")
+            }
+            ImageError::InvalidBuildInfo => {
+                t("Not a Stadia Controller application image (invalid BuildInfo)")
+            }
+            ImageError::BadResetHandler(reset_handler) => tf(
+                "Cannot determine target partition for reset handler {}",
+                &[&format!("0x{reset_handler:08x}")],
+            ),
+        };
+        io::Error::new(io::ErrorKind::InvalidData, message)
+    })?;
     let hash = hex_lower(&Sha256::digest(bytes));
-    let bootable = u32::from_be_bytes(bytes[0..4].try_into().unwrap()) == 0xD100_2041;
-    if bootable {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            t("Bootloader images are not supported; choose an application image"),
-        ));
-    }
-    let build_info = &bytes[0x400..0x500];
-    let header = u32::from_le_bytes(build_info[0..4].try_into().unwrap());
-    let footer = u32::from_le_bytes(build_info[0xFC..0x100].try_into().unwrap());
-    let build_size = u32::from_le_bytes(build_info[8..12].try_into().unwrap());
-    if header != 0x7473_15A2 || footer != 0x4786_CD88 || build_size != 0x100 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            t("Not a Stadia Controller application image (invalid BuildInfo)"),
-        ));
-    }
-    let reset_handler = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-    let (partition, offset, slot) = match reset_handler {
-        value if (0x6004_0000..=0x6080_0000).contains(&value) => ("Application A", 0x6004_0000, 1),
-        value if (0x6084_0000..=0x6100_0000).contains(&value) => ("Application B", 0x6084_0000, 2),
-        _ => {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                tf(
-                    "Cannot determine target partition for reset handler {}",
-                    &[&format!("0x{reset_handler:08x}")],
-                ),
-            ))
-        }
-    };
     let known = match hash.as_str() {
         "466ddd2dbcd8d1a66e2826f25849a6e5e45d9bb7e696e3fe0d500af56a5507a3" => {
             Some("Official Google-signed stock image: Bruce PVT A")
@@ -287,9 +269,9 @@ fn image_from_bytes(bytes: &[u8], filename: String) -> io::Result<FlashImage> {
         filename,
         size: bytes.len() as u64,
         sha256: hash,
-        partition,
-        offset,
-        slot,
+        partition: target.partition,
+        offset: target.offset,
+        slot: target.slot,
         known,
         official,
         build: crate::protocol::BuildStamp::from_image(bytes),
@@ -297,6 +279,10 @@ fn image_from_bytes(bytes: &[u8], filename: String) -> io::Result<FlashImage> {
 }
 
 pub fn validate_flash_image(path: &Path) -> io::Result<FlashImage> {
+    read_flash_image(path).map(|(image, _)| image)
+}
+
+pub fn read_flash_image(path: &Path) -> io::Result<(FlashImage, Vec<u8>)> {
     let file = File::open(path)?;
     if !file.metadata()?.is_file() {
         return Err(io::Error::new(
@@ -311,7 +297,8 @@ pub fn validate_flash_image(path: &Path) -> io::Result<FlashImage> {
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
-    image_from_bytes(&bytes, filename)
+    let image = image_from_bytes(&bytes, filename)?;
+    Ok((image, bytes))
 }
 
 #[cfg(test)]

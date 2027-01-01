@@ -1,8 +1,9 @@
 use stadia_core::protocol::{
     export_record, extend_record, frame, import_record, key, parse, parse_record, parse_tuning,
-    record_valid, record_write, request_frame, BuildInfo, BuildStamp, Info, Options, Settings,
-    Telemetry, DEFAULT_RECORD, DEFAULT_TUNING, LEGACY_RECORD_LEN, MAGIC, OPTION_DEBUG, OP_BUILD,
-    OP_INFO, OP_SAVE, OP_SET_PROFILE, OP_SET_TUNING, RECORD_LEN, REPORT_SIZE,
+    record_valid, record_write, request_frame, status_message, status_name, BuildInfo, BuildStamp,
+    Info, Options, Settings, Telemetry, DEFAULT_RECORD, DEFAULT_TUNING, LEGACY_RECORD_LEN, MAGIC,
+    OPTION_DEBUG, OP_BUILD, OP_INFO, OP_SAVE, OP_SET_PROFILE, OP_SET_TUNING, RECORD_LEN,
+    REPORT_SIZE,
 };
 
 #[test]
@@ -359,4 +360,15 @@ fn host_log_request_is_tagged_and_advertised() {
     assert_eq!(response.payload, [0]);
     let build = BuildInfo::parse(&[1, 0xFF, 0x01, b'x']).unwrap();
     assert!(build.supports(CAP_HOST_LOG | CAP_OPTIONS));
+}
+
+#[test]
+fn low_battery_status_is_a_translated_message() {
+    assert_eq!(
+        status_name(9),
+        "Battery too low for update mode: charge the controller, then try again"
+    );
+    // English catalog: the message id itself.
+    assert_eq!(status_message(9), status_name(9));
+    assert_eq!(status_name(10), "ERROR");
 }

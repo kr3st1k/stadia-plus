@@ -9,10 +9,11 @@ use stadia_core::flasher::{
     load_flashloader, Flashloader, FlashloaderFiles, FlashloaderSlot, Progress, ValidatedImage,
 };
 use stadia_core::fuse_checks::{
-    classify_serial, device_kind, flash_battery_check, post_check, preflight,
+    classify_serial, device_kind, flash_battery_check, flash_entry_decision, post_check, preflight,
     unlock_state_from_product, CheckId, CheckStatus, DeviceKind, FlashBatteryVerdict,
-    ObservedDevice, PostCheck, PreflightInput, PreflightVerdict, SerialVerdict, UnlockState,
-    FLASHLOADER_ID, MIN_FLASH_BATTERY_PERCENT, SDP_ID,
+    FlashDeviceCounts, FlashEntryDecision, ObservedDevice, PostCheck, PreflightInput,
+    PreflightVerdict, SerialVerdict, UnlockState, FLASHLOADER_ID, MIN_FLASH_BATTERY_PERCENT,
+    SDP_ID,
 };
 
 use crate::activity_log::{self, Log};
@@ -237,6 +238,47 @@ fn raw_hid_has(vid: u16, pid: u16) -> bool {
     .unwrap_or(false)
 }
 
+fn raw_hid_count(vid: u16, pid: u16) -> usize {
+    with_java_class(&USB_HID_CLASS, |env, class| {
+        env.call_static_method(
+            class,
+            jni_str!("countUsbDevices"),
+            jni_sig!("(II)I"),
+            &[i32::from(vid).into(), i32::from(pid).into()],
+        )?
+        .i()
+    })
+    .map(|count| count.max(0) as usize)
+    .unwrap_or(0)
+}
+
+fn update_mode_counts() -> FlashDeviceCounts {
+    FlashDeviceCounts {
+        sdp: raw_hid_count(SDP_ID.0, SDP_ID.1),
+        flashloader: raw_hid_count(FLASHLOADER_ID.0, FLASHLOADER_ID.1),
+    }
+}
+
+fn entry_refusal(decision: FlashEntryDecision) -> String {
+    match decision {
+        FlashEntryDecision::RefuseMultipleDevices => {
+            t("Connect one controller in update mode at a time")
+        }
+        FlashEntryDecision::RefuseUnverifiedFlashloader => t(
+            "A flashloader is already running, but the controller lock state was not verified in this session. Power the controller off fully, re-enter update mode, and install again",
+        ),
+        FlashEntryDecision::RefuseLocked => t(
+            "Controller is locked (SP/SE Blank). Unsigned or custom firmware needs the one-time, permanent FIELD_RETURN eFuse unlock on desktop first",
+        ),
+        FlashEntryDecision::RefuseUnknownLockState => t(
+            "Lock state unknown: the controller in update mode reports neither SP/SE Blank nor FR Blank. Unsigned or custom firmware is not installed until the state can be read",
+        ),
+        FlashEntryDecision::RefuseNoDevice
+        | FlashEntryDecision::AllowSdp(_)
+        | FlashEntryDecision::AllowFlashloader => t("No controller in update mode on USB"),
+    }
+}
+
 fn usb_controller_present() -> bool {
     with_java_class(&USB_HID_CLASS, |env, class| {
         env.call_static_method(
@@ -297,24 +339,31 @@ fn enter_update_mode(weak: &slint::Weak<AppWindow>) -> Result<(), String> {
 }
 
 fn restart_normally() -> Result<(), String> {
-    let sdp_present = raw_hid_has(SDP_ID.0, SDP_ID.1);
-    let loader_present = raw_hid_has(FLASHLOADER_ID.0, FLASHLOADER_ID.1);
-    if sdp_present && loader_present {
-        return Err(t("Connect one controller in update mode at a time"));
-    }
-    if sdp_present {
-        let loader = include_bytes!(
-            "../../../firmware/tools/stadiatool/data/restricted_ivt_flashloader.bin"
-        );
-        open_raw_with_access(SDP_ID.0, SDP_ID.1)?;
-        load_flashloader(&mut AndroidRawHidTransport, loader)?;
-        wait_for_hid(
-            &[FLASHLOADER_ID],
-            Duration::from_secs(15),
-            "The flashloader did not appear after loading it",
-        )?;
-    } else if !loader_present {
-        return Err(t("No controller in update mode on USB"));
+    // Restarting writes nothing, so the lock state does not gate it
+    // (`official`); only an ambiguous set of devices is refused.
+    match flash_entry_decision(true, None, update_mode_counts(), false) {
+        FlashEntryDecision::AllowSdp(_) => {
+            let loader = include_bytes!(
+                "../../../firmware/tools/stadiatool/data/restricted_ivt_flashloader.bin"
+            );
+            open_raw_with_access(SDP_ID.0, SDP_ID.1)?;
+            load_flashloader(&mut AndroidRawHidTransport, loader)?;
+            let deadline = Instant::now() + Duration::from_secs(15);
+            loop {
+                match flash_entry_decision(true, None, update_mode_counts(), false) {
+                    FlashEntryDecision::AllowFlashloader => break,
+                    FlashEntryDecision::RefuseMultipleDevices => {
+                        return Err(entry_refusal(FlashEntryDecision::RefuseMultipleDevices))
+                    }
+                    _ if Instant::now() >= deadline => {
+                        return Err(t("The flashloader did not appear after loading it"))
+                    }
+                    _ => std::thread::sleep(Duration::from_millis(250)),
+                }
+            }
+        }
+        FlashEntryDecision::AllowFlashloader => {}
+        refusal => return Err(entry_refusal(refusal)),
     }
     open_raw_with_access(FLASHLOADER_ID.0, FLASHLOADER_ID.1)?;
     Flashloader::new(&mut AndroidRawHidTransport).reset()
@@ -678,45 +727,71 @@ pub(crate) fn start_firmware_install(ui: &AppWindow, log: &Log) {
                 set_status(Progress::WaitingForUpdateMode.text(), None, None);
             }
             wait_for_update_mode(Duration::from_secs(if was_usb { 60 } else { 120 }))?;
-            if !raw_hid_has(FLASHLOADER_ID.0, FLASHLOADER_ID.1) {
+            let counts = update_mode_counts();
+            // A lone SDP device needs USB access before its product string
+            // (the lock state) is readable; every other shape is decided
+            // on the counts alone, before opening anything.
+            let sdp_state = if counts.sdp == 1 && counts.flashloader == 0 {
                 raw_hid_request_access(SDP_ID.0, SDP_ID.1)?;
                 let product = raw_hid_product(SDP_ID.0, SDP_ID.1);
-                let state =
-                    unlock_state_from_product((!product.is_empty()).then_some(product.as_str()));
-                let mode = match state {
-                    UnlockState::Unlocked => "sdp_unlocked",
-                    UnlockState::Locked => "sdp_locked",
-                    UnlockState::Unknown => "sdp_unknown",
-                };
-                if state != UnlockState::Unlocked && !meta.official {
-                    return Err(if state == UnlockState::Locked {
-                        t("Controller is locked (SP/SE Blank). Unsigned or custom firmware needs the one-time, permanent FIELD_RETURN eFuse unlock on desktop first")
-                    } else {
-                        t("Lock state unknown: the controller in update mode reports neither SP/SE Blank nor FR Blank. Unsigned or custom firmware is not installed until the state can be read")
-                    });
+                Some(unlock_state_from_product(
+                    (!product.is_empty()).then_some(product.as_str()),
+                ))
+            } else {
+                None
+            };
+            match flash_entry_decision(meta.official, sdp_state, counts, false) {
+                FlashEntryDecision::AllowFlashloader => {}
+                FlashEntryDecision::AllowSdp(state) => {
+                    let mode = match state {
+                        UnlockState::Unlocked => "sdp_unlocked",
+                        UnlockState::Locked => "sdp_locked",
+                        UnlockState::Unknown => "sdp_unknown",
+                    };
+                    set_status(
+                        match state {
+                            UnlockState::Unlocked => Progress::UnlockedController.text(),
+                            UnlockState::Locked => Progress::LockedOfficialImage.text(),
+                            UnlockState::Unknown => Progress::UnknownStateOfficialImage.text(),
+                        },
+                        Some(0.02),
+                        Some(mode),
+                    );
+                    let Some(bundle) = files.as_refs() else {
+                        return Err(t("Choose all 3 flashloader files first"));
+                    };
+                    set_status(Progress::LoadingFlashloader.text(), Some(0.04), None);
+                    open_raw_with_access(SDP_ID.0, SDP_ID.1)?;
+                    let mut sdp = AndroidRawHidTransport;
+                    load_flashloader(&mut sdp, bundle.flashloader)?;
+                    drop(sdp);
+                    // The flashloader that appears is the one this session
+                    // just loaded, after the SDP lock check above; re-run
+                    // the gate so a second device joining meanwhile still
+                    // refuses the write.
+                    let session_verified_unlocked = state == UnlockState::Unlocked;
+                    let deadline = Instant::now() + Duration::from_secs(30);
+                    loop {
+                        match flash_entry_decision(
+                            meta.official,
+                            None,
+                            update_mode_counts(),
+                            session_verified_unlocked,
+                        ) {
+                            FlashEntryDecision::AllowFlashloader => break,
+                            FlashEntryDecision::RefuseMultipleDevices => {
+                                return Err(entry_refusal(
+                                    FlashEntryDecision::RefuseMultipleDevices,
+                                ))
+                            }
+                            _ if Instant::now() >= deadline => {
+                                return Err(t("The flashloader did not appear after loading it"))
+                            }
+                            _ => std::thread::sleep(Duration::from_millis(500)),
+                        }
+                    }
                 }
-                set_status(
-                    match state {
-                        UnlockState::Unlocked => Progress::UnlockedController.text(),
-                        UnlockState::Locked => Progress::LockedOfficialImage.text(),
-                        UnlockState::Unknown => Progress::UnknownStateOfficialImage.text(),
-                    },
-                    Some(0.02),
-                    Some(mode),
-                );
-                let Some(bundle) = files.as_refs() else {
-                    return Err(t("Choose all 3 flashloader files first"));
-                };
-                set_status(Progress::LoadingFlashloader.text(), Some(0.04), None);
-                open_raw_with_access(SDP_ID.0, SDP_ID.1)?;
-                let mut sdp = AndroidRawHidTransport;
-                load_flashloader(&mut sdp, bundle.flashloader)?;
-                drop(sdp);
-                wait_for_hid(
-                    &[FLASHLOADER_ID],
-                    Duration::from_secs(30),
-                    "The flashloader did not appear after loading it",
-                )?;
+                refusal => return Err(entry_refusal(refusal)),
             }
             let Some(bundle) = files.as_refs() else {
                 return Err(t("Choose all 3 flashloader files first"));

@@ -1050,14 +1050,15 @@ msgstr "Detecting the processor…"
 msgid "Detecting the flash chip…"
 msgstr "Detecting the flash chip…"
 
-msgid "Writing the bootloader region…"
-msgstr "Writing the bootloader region…"
 
 msgid "Erased {} of {} bytes"
 msgstr "Erased {} of {} bytes"
 
 msgid "Wrote {} of {} bytes"
 msgstr "Wrote {} of {} bytes"
+
+msgid "Verified {} of {} bytes"
+msgstr "Verified {} of {} bytes"
 
 msgid "Restarting the controller…"
 msgstr "Restarting the controller…"
@@ -2122,6 +2123,12 @@ msgstr "Restart requested"
 
 msgid "Connect one controller in update mode at a time"
 msgstr "Connect one controller in update mode at a time"
+
+msgid "A flashloader is already running, but the controller lock state was not verified in this session. Power the controller off fully, re-enter update mode, and install again"
+msgstr "A flashloader is already running, but the controller lock state was not verified in this session. Power the controller off fully, re-enter update mode, and install again"
+
+msgid "Battery too low for update mode: charge the controller, then try again"
+msgstr "Battery too low for update mode: charge the controller, then try again"
 
 msgid "No controller in update mode on USB"
 msgstr "No controller in update mode on USB"

@@ -248,45 +248,80 @@ impl ValidatedImage {
     }
 }
 
+/// Where an application image belongs in NOR flash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageTarget {
+    pub partition: &'static str,
+    pub offset: u32,
+    pub slot: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageError {
+    WrongSize(usize),
+    BootloaderImage,
+    InvalidBuildInfo,
+    /// Reset handler is not a Thumb address inside the image itself:
+    /// even, below its partition, in the gap past the image, or at/past
+    /// the exclusive image end.
+    BadResetHandler(u32),
+}
+
+/// The one application-image validation, shared by the file picker
+/// ([`validate_image`]) and the write path ([`Flashloader::flash`]) so
+/// the two cannot drift apart on partition bounds.
+pub fn image_target(image: &[u8]) -> Result<ImageTarget, ImageError> {
+    if image.len() != IMAGE_SIZE {
+        return Err(ImageError::WrongSize(image.len()));
+    }
+    if u32::from_be_bytes(image[0..4].try_into().unwrap()) == 0xD100_2041 {
+        return Err(ImageError::BootloaderImage);
+    }
+    let word = |offset: usize| u32::from_le_bytes(image[offset..offset + 4].try_into().unwrap());
+    if word(0x400) != 0x7473_15A2 || word(0x4FC) != 0x4786_CD88 || word(0x408) != 0x100 {
+        return Err(ImageError::InvalidBuildInfo);
+    }
+    let reset_handler = word(4);
+    let entry = reset_handler & !1;
+    let target = [
+        ("Application A", 0x6004_0000u32, 1u8),
+        ("Application B", 0x6084_0000, 2),
+    ]
+    .into_iter()
+    .find(|(_, offset, _)| (*offset..*offset + IMAGE_SIZE as u32).contains(&entry));
+    match target {
+        Some((partition, offset, slot)) if reset_handler & 1 != 0 => Ok(ImageTarget {
+            partition,
+            offset,
+            slot,
+        }),
+        _ => Err(ImageError::BadResetHandler(reset_handler)),
+    }
+}
+
 pub fn validate_image(bytes: &[u8], filename: String) -> Result<ValidatedImage, String> {
-    if bytes.len() != IMAGE_SIZE {
-        return Err(tf("Expected a {}-byte image", &[&IMAGE_SIZE]));
-    }
-    let bootable = u32::from_be_bytes(bytes[0..4].try_into().unwrap()) == 0xD100_2041;
-    if bootable {
-        return Err(t(
-            "Bootloader images are not supported; choose an application image",
-        ));
-    }
-    let build_info = &bytes[0x400..0x500];
-    let header = u32::from_le_bytes(build_info[0..4].try_into().unwrap());
-    let footer = u32::from_le_bytes(build_info[0xFC..0x100].try_into().unwrap());
-    let build_size = u32::from_le_bytes(build_info[8..12].try_into().unwrap());
-    if header != 0x7473_15A2 || footer != 0x4786_CD88 || build_size != 0x100 {
-        return Err(t(
-            "Not a Stadia Controller application image (invalid BuildInfo)",
-        ));
-    }
-    let reset_handler = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-    let (partition, offset, slot) = match reset_handler {
-        value if (0x6004_0000..=0x6080_0000).contains(&value) => ("Application A", 0x6004_0000, 1),
-        value if (0x6084_0000..=0x6100_0000).contains(&value) => ("Application B", 0x6084_0000, 2),
-        _ => {
-            return Err(tf(
-                "Cannot determine target partition for reset handler {}",
-                &[&format!("0x{reset_handler:08x}")],
-            ))
+    let target = image_target(bytes).map_err(|error| match error {
+        ImageError::WrongSize(_) => tf("Expected a {}-byte image", &[&IMAGE_SIZE]),
+        ImageError::BootloaderImage => {
+            t("Bootloader images are not supported; choose an application image")
         }
-    };
+        ImageError::InvalidBuildInfo => {
+            t("Not a Stadia Controller application image (invalid BuildInfo)")
+        }
+        ImageError::BadResetHandler(reset_handler) => tf(
+            "Cannot determine target partition for reset handler {}",
+            &[&format!("0x{reset_handler:08x}")],
+        ),
+    })?;
     let hash = sha256_hex(bytes);
     let official = OFFICIAL_IMAGE_SHA256.contains(&hash.as_str());
     Ok(ValidatedImage {
         filename,
         size: bytes.len(),
         sha256: hash,
-        partition,
-        offset,
-        slot,
+        partition: target.partition,
+        offset: target.offset,
+        slot: target.slot,
         official,
         build: BuildStamp::from_image(bytes),
     })
@@ -303,9 +338,9 @@ pub enum Progress {
     Target(&'static str, u32, usize),
     DetectingMcu,
     DetectingFlash,
-    WritingBootloader,
     Erasing(u32, u32),
     Writing(u32, u32),
+    Verifying(u32, u32),
     Restarting,
 }
 
@@ -328,9 +363,9 @@ impl Progress {
             ),
             Self::DetectingMcu => t("Detecting the processor…"),
             Self::DetectingFlash => t("Detecting the flash chip…"),
-            Self::WritingBootloader => t("Writing the bootloader region…"),
             Self::Erasing(done, total) => tf("Erased {} of {} bytes", &[done, total]),
             Self::Writing(done, total) => tf("Wrote {} of {} bytes", &[done, total]),
+            Self::Verifying(done, total) => tf("Verified {} of {} bytes", &[done, total]),
             Self::Restarting => t("Restarting the controller…"),
         }
     }
@@ -339,7 +374,10 @@ impl Progress {
         match self {
             Self::Erasing(done, total) if *total > 0 => Some((*done as f32 / *total as f32) * 0.4),
             Self::Writing(done, total) if *total > 0 => {
-                Some(0.4 + (*done as f32 / *total as f32) * 0.55)
+                Some(0.4 + (*done as f32 / *total as f32) * 0.45)
+            }
+            Self::Verifying(done, total) if *total > 0 => {
+                Some(0.85 + (*done as f32 / *total as f32) * 0.14)
             }
             Self::Restarting => Some(1.0),
             _ => None,
@@ -425,8 +463,10 @@ impl<'a> Flashloader<'a> {
             return Err("flashloader: short report".into());
         }
         let size = u16::from_le_bytes([report[2], report[3]]) as usize;
-        let end = (4 + size).min(report.len());
-        Ok((report[0], report[4..end].to_vec()))
+        if report.len() < 4 + size {
+            return Err("flashloader: truncated report".into());
+        }
+        Ok((report[0], report[4..4 + size].to_vec()))
     }
 
     /// Returns whether another response frame follows.
@@ -435,14 +475,16 @@ impl<'a> Flashloader<'a> {
             return Err("flashloader: short response".into());
         }
         let (tag, flags, count) = (response[0], response[1], response[3] as usize);
+        if tag != 0xA0 && tag != 0xA3 {
+            return Err(format!("flashloader: unexpected response tag {tag:#x}"));
+        }
+        if count == 0 || response.len() < 4 + count * 4 {
+            return Err("flashloader: response without status".into());
+        }
         let parameters: Vec<u32> = (0..count)
-            .filter_map(|i| {
-                response
-                    .get(4 + i * 4..8 + i * 4)
-                    .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
-            })
+            .map(|i| u32::from_le_bytes(response[4 + i * 4..8 + i * 4].try_into().unwrap()))
             .collect();
-        let status = parameters.first().copied().unwrap_or(0);
+        let status = parameters[0];
         if tag == 0xA0 && status != 0 {
             return Err(format!(
                 "Command 0x{:02x} failed with status 0x{status:x}",
@@ -456,6 +498,10 @@ impl<'a> Flashloader<'a> {
     }
 
     fn receive_response(&mut self) -> Result<Vec<u8>, String> {
+        self.receive_response_capped(usize::MAX)
+    }
+
+    fn receive_response_capped(&mut self, cap: usize) -> Result<Vec<u8>, String> {
         let mut data = Vec::new();
         loop {
             let (id, payload) = self.receive_frame()?;
@@ -465,7 +511,12 @@ impl<'a> Flashloader<'a> {
                         return Ok(data);
                     }
                 }
-                4 => data.extend_from_slice(&payload),
+                4 => {
+                    if data.len() + payload.len() > cap {
+                        return Err("flashloader: read returned more than requested".into());
+                    }
+                    data.extend_from_slice(&payload);
+                }
                 other => return Err(format!("flashloader: unexpected report id {other:#x}")),
             }
         }
@@ -502,7 +553,37 @@ impl<'a> Flashloader<'a> {
 
     fn read_memory(&mut self, address: u32, size: u32) -> Result<Vec<u8>, String> {
         self.send_command(0x03, 0, &[address, size, 0])?;
-        self.receive_response()
+        let data = self.receive_response_capped(size as usize)?;
+        if data.len() != size as usize {
+            return Err(format!(
+                "flashloader: short read at {address:#x}: {} of {size} bytes",
+                data.len()
+            ));
+        }
+        Ok(data)
+    }
+
+    fn verify_memory(
+        &mut self,
+        address: u32,
+        image: &[u8],
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<(), String> {
+        let mut done = 0usize;
+        for chunk in image.chunks(0x4000) {
+            let read = self.read_memory(address + done as u32, chunk.len() as u32)?;
+            if read != chunk {
+                return Err(
+                    "firmware readback does not match the image; flash again before restarting"
+                        .into(),
+                );
+            }
+            done += chunk.len();
+            if done == chunk.len() || done >= image.len() || done % (256 * 1024) < 0x4000 {
+                progress(Progress::Verifying(done as u32, image.len() as u32));
+            }
+        }
+        Ok(())
     }
 
     fn write_memory(
@@ -575,30 +656,17 @@ impl<'a> Flashloader<'a> {
                 fcb_w25q128jw.len()
             ));
         }
-        if image.len() < 0x500 {
-            return Err("firmware image is too short".into());
-        }
-        let word =
-            |offset: usize| u32::from_le_bytes(image[offset..offset + 4].try_into().unwrap());
-        let bootable = u32::from_be_bytes(image[0..4].try_into().unwrap()) == 0xD100_2041;
-        let info = 0x400 + if bootable { 0x1000 } else { 0 };
-        if image.len() < info + 0x100 {
-            return Err("firmware image is too short".into());
-        }
-        if word(info) != 0x7473_15A2 || word(info + 0xFC) != 0x4786_CD88 || word(info + 8) != 0x100
-        {
-            return Err("invalid build info block".into());
-        }
-        let reset_handler = word(4 + if bootable { 0x1000 } else { 0 });
-        let (partition, offset, slot) = if (0x6004_0000..=0x6080_0000).contains(&reset_handler) {
-            ("Application A", 0x6004_0000u32, 1u32)
-        } else if (0x6084_0000..=0x6100_0000).contains(&reset_handler) {
-            ("Application B", 0x6084_0000, 2)
-        } else {
-            return Err(format!(
-                "cannot determine partition for reset handler {reset_handler:#x}"
-            ));
-        };
+        let target = image_target(image).map_err(|error| match error {
+            ImageError::WrongSize(size) => {
+                format!("firmware image must be exactly {IMAGE_SIZE} bytes, got {size}")
+            }
+            ImageError::BootloaderImage => "bootloader images are not supported".into(),
+            ImageError::InvalidBuildInfo => "invalid build info block".into(),
+            ImageError::BadResetHandler(reset_handler) => {
+                format!("reset handler {reset_handler:#x} is outside the image")
+            }
+        })?;
+        let (partition, offset, slot) = (target.partition, target.offset, u32::from(target.slot));
         progress(Progress::Target(partition, offset, image.len()));
 
         progress(Progress::DetectingMcu);
@@ -631,14 +699,9 @@ impl<'a> Flashloader<'a> {
         self.set32(0x400F_8034, 0)?;
         self.set32(0x400F_8038, 0)?;
 
-        if bootable {
-            progress(Progress::WritingBootloader);
-            self.erase_region(0x6000_1000, 0x1000, progress)?;
-            self.write_memory(0x6000_1000, &image[..0x1000], progress)?;
-        }
-
         self.erase_region(offset, image.len() as u32, progress)?;
         self.write_memory(offset, image, progress)?;
+        self.verify_memory(offset, image, progress)?;
         self.set32(0x400F_8038, slot)?;
         progress(Progress::Restarting);
         self.reset()

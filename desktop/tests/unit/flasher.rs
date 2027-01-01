@@ -40,15 +40,33 @@ impl Transport for Fake {
             |i: usize| u32::from_le_bytes(body[4 + i * 4..8 + i * 4].try_into().unwrap());
         match tag {
             0x03 => {
-                let value = match parameter(0) {
-                    0x400D_8260 => 0x6C_0001,
-                    0x402A_8100 => self.flash_id,
-                    _ => 0,
+                let (address, size) = (parameter(0), parameter(1) as usize);
+                let bytes = match self.writes.iter().find(|(addr, data)| {
+                    address >= *addr && address as usize + size <= *addr as usize + data.len()
+                }) {
+                    Some((addr, data)) => {
+                        data[(address - addr) as usize..(address - addr) as usize + size].to_vec()
+                    }
+                    None => {
+                        let value = match address {
+                            0x400D_8260 => 0x6C_0001,
+                            0x402A_8100 => self.flash_id,
+                            _ => 0,
+                        };
+                        let mut bytes = vec![0u8; size];
+                        if size >= 4 {
+                            bytes[..4].copy_from_slice(&value.to_le_bytes());
+                        }
+                        bytes
+                    }
                 };
-                self.queue.push_back(response(0xA3, 1, &[0, 4]));
-                let mut data = vec![4, 0, 4, 0];
-                data.extend_from_slice(&value.to_le_bytes());
-                self.queue.push_back(data);
+                self.queue.push_back(response(0xA3, 1, &[0, size as u32]));
+                for chunk in bytes.chunks(512) {
+                    let mut data = vec![4, 0];
+                    data.extend_from_slice(&(chunk.len() as u16).to_le_bytes());
+                    data.extend_from_slice(chunk);
+                    self.queue.push_back(data);
+                }
                 self.queue.push_back(response(0xA0, 0, &[0, 0x03]));
             }
             0x04 => {
@@ -70,7 +88,10 @@ impl Transport for Fake {
 }
 
 fn sample_image() -> Vec<u8> {
-    let mut image = vec![0u8; 0x2000];
+    let mut image = vec![0u8; IMAGE_SIZE];
+    for (i, b) in image.iter_mut().enumerate().skip(0x500) {
+        *b = (i % 251) as u8;
+    }
     image[4..8].copy_from_slice(&0x6004_0501u32.to_le_bytes());
     image[0x400..0x404].copy_from_slice(&0x7473_15A2u32.to_le_bytes());
     image[0x408..0x40C].copy_from_slice(&0x100u32.to_le_bytes());
@@ -100,6 +121,7 @@ fn flashes_an_application_image_through_the_flashloader_protocol() {
         assert_eq!(written.1, image);
         assert_eq!(fake.resets, 1);
         assert!(steps.contains(&Progress::Target("Application A", 0x6004_0000, image.len())));
+        assert!(steps.contains(&Progress::Verifying(IMAGE_SIZE as u32, IMAGE_SIZE as u32)));
         assert!(steps.contains(&Progress::Restarting));
     }
 }

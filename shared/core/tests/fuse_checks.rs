@@ -274,3 +274,81 @@ fn flash_battery_threshold() {
     assert_eq!(flash_battery_check(Some(0)), FlashBatteryVerdict::Low(0));
     assert_eq!(flash_battery_check(None), FlashBatteryVerdict::Unknown);
 }
+
+#[test]
+fn flash_entry_decision_covers_every_branch() {
+    let counts = |sdp, flashloader| FlashDeviceCounts { sdp, flashloader };
+    // Single SDP device: unlocked always, locked/unknown only official.
+    for official in [false, true] {
+        assert_eq!(
+            flash_entry_decision(official, Some(UnlockState::Unlocked), counts(1, 0), false),
+            FlashEntryDecision::AllowSdp(UnlockState::Unlocked)
+        );
+    }
+    assert_eq!(
+        flash_entry_decision(true, Some(UnlockState::Locked), counts(1, 0), false),
+        FlashEntryDecision::AllowSdp(UnlockState::Locked)
+    );
+    assert_eq!(
+        flash_entry_decision(true, Some(UnlockState::Unknown), counts(1, 0), false),
+        FlashEntryDecision::AllowSdp(UnlockState::Unknown)
+    );
+    assert_eq!(
+        flash_entry_decision(false, Some(UnlockState::Locked), counts(1, 0), false),
+        FlashEntryDecision::RefuseLocked
+    );
+    assert_eq!(
+        flash_entry_decision(false, Some(UnlockState::Unknown), counts(1, 0), false),
+        FlashEntryDecision::RefuseUnknownLockState
+    );
+    // An unread SDP state is unknown, never unlocked.
+    assert_eq!(
+        flash_entry_decision(false, None, counts(1, 0), false),
+        FlashEntryDecision::RefuseUnknownLockState
+    );
+    assert_eq!(
+        flash_entry_decision(true, None, counts(1, 0), false),
+        FlashEntryDecision::AllowSdp(UnlockState::Unknown)
+    );
+    // Pre-present flashloader: official, or verified unlocked this
+    // session; a custom image without that verification is refused.
+    assert_eq!(
+        flash_entry_decision(true, None, counts(0, 1), false),
+        FlashEntryDecision::AllowFlashloader
+    );
+    assert_eq!(
+        flash_entry_decision(false, None, counts(0, 1), true),
+        FlashEntryDecision::AllowFlashloader
+    );
+    assert_eq!(
+        flash_entry_decision(false, None, counts(0, 1), false),
+        FlashEntryDecision::RefuseUnverifiedFlashloader
+    );
+    // Ambiguous targets are refused even for official images and even
+    // after a verified session.
+    for (official, verified) in [(false, false), (true, false), (false, true), (true, true)] {
+        for ambiguous in [
+            counts(2, 0),
+            counts(0, 2),
+            counts(1, 1),
+            counts(2, 1),
+            counts(1, 2),
+        ] {
+            assert_eq!(
+                flash_entry_decision(official, Some(UnlockState::Unlocked), ambiguous, verified),
+                FlashEntryDecision::RefuseMultipleDevices,
+                "official={official} verified={verified} counts={ambiguous:?}"
+            );
+        }
+    }
+    // Nothing present: refused whatever the image or session.
+    for official in [false, true] {
+        assert_eq!(
+            flash_entry_decision(official, None, counts(0, 0), true),
+            FlashEntryDecision::RefuseNoDevice
+        );
+    }
+    assert!(FlashEntryDecision::AllowFlashloader.is_allowed());
+    assert!(FlashEntryDecision::AllowSdp(UnlockState::Locked).is_allowed());
+    assert!(!FlashEntryDecision::RefuseNoDevice.is_allowed());
+}
