@@ -7,6 +7,7 @@
 #include "assistant_ux.h"
 #include "report_pacer.h"
 #include "battery_alert.h"
+#include "reliability_policy.h"
 #include "rumble_adapt.h"
 static battery_alert_t g_battery_alert;
 #define REPORT_CLASSIC_MIN_US 8000u
@@ -241,7 +242,6 @@ memcpy(void *dst, const void *src, size_t n) {
  * watchdog-triggered boot loop degrades to running without it instead
  * of resetting forever; 60 s of stable loop clears the counter. */
 #define SNVS_LPGPR2 REG32(0x400D4108u)
-#define WDOG_FAULT_MAGIC 0x464C5400u /* "FLT" + count in the low byte */
 static uint8_t g_wdog_enabled;
 static uint8_t g_wdog_faults;
 
@@ -278,20 +278,27 @@ static void watchdog_enable(void) {
     watchdog_kick();
 }
 
-/* Read and clear the reset cause once at boot; count fault resets. */
+/* Read and clear the reset cause once at boot; count fault resets. A reset
+ * marked intentional (diagnostic reboot, serial-download entry) is consumed
+ * without counting; an unmarked SYSRESETREQ is the fault path and counts. */
 static void watchdog_boot_account(void) {
     uint32_t srsr = SRC_SRSR & 0x1FFu;
     SRC_SRSR = 0x1FFu;
-    uint32_t saved = SNVS_LPGPR2;
-    uint32_t faults = (saved & 0xFFFFFF00u) == WDOG_FAULT_MAGIC ? (saved & 0xFFu) : 0u;
-    if (srsr & ((1u << 7) | (1u << 1))) /* RTWDOG, or lockup/SYSRESETREQ fault */
-        faults++;
-    else if (srsr & ((1u << 0) | (1u << 3))) /* power-on: fresh start */
-        faults = 0u;
-    if (faults > 255u)
-        faults = 255u;
-    g_wdog_faults = (uint8_t)faults;
-    SNVS_LPGPR2 = WDOG_FAULT_MAGIC | faults;
+    SNVS_LPGPR2 = wdog_boot_account_word(srsr, SNVS_LPGPR2, &g_wdog_faults);
+}
+
+/* Mark the next reset as intentional so boot accounting does not count it
+ * as a watchdog fault. The fault count itself is preserved. */
+static void watchdog_mark_intentional_reset(void) {
+    SNVS_LPGPR2 = wdog_intentional_word(g_wdog_faults);
+    __asm__ volatile("dsb sy" ::: "memory");
+}
+
+static void watchdog_intentional_reset(void) {
+    watchdog_mark_intentional_reset();
+    REG32(0xE000ED0Cu) = (0x5FAu << 16) | (1u << 2); /* AIRCR SYSRESETREQ */
+    for (;;) {
+    }
 }
 
 static void watchdog_stable(void) {
@@ -2463,15 +2470,31 @@ static int bt_boot_and_advertise_once(int has_led, uint32_t i2c_base, uint8_t lp
     return 1;
 }
 
+/* A failed radio bootstrap is retried from the main loop (bounded, see
+ * reliability_policy.h) instead of leaving the pad radio-less. A
+ * caller-initiated boot re-arms the budget; a retry attempt does not. */
+static bt_boot_retry_t g_bt_boot_retry;
+static uint8_t g_bt_boot_retry_in_progress;
+static void bt_start_reconnect(void);
+
 static int bt_boot_and_advertise(int has_led, uint32_t i2c_base, uint8_t lp_addr) {
+    watchdog_kick();
 #if STADIA_XBOX_AUDIO_PROBE
     g_audio_probe = (audio_probe_state_t){0};
-    if (bt_boot_and_advertise_once(has_led, i2c_base, lp_addr, 1))
-        return 1;
-    g_audio_probe.fallback = 1u;
-    return bt_boot_and_advertise_once(has_led, i2c_base, lp_addr, 0);
+    int ok = bt_boot_and_advertise_once(has_led, i2c_base, lp_addr, 1);
+    if (!ok) {
+        g_audio_probe.fallback = 1u;
+        ok = bt_boot_and_advertise_once(has_led, i2c_base, lp_addr, 0);
+    }
+#else
+    int ok = bt_boot_and_advertise_once(has_led, i2c_base, lp_addr, 0);
 #endif
-    return bt_boot_and_advertise_once(has_led, i2c_base, lp_addr, 0);
+    watchdog_kick();
+    if (ok)
+        bt_boot_retry_cancel(&g_bt_boot_retry);
+    else if (!g_bt_boot_retry_in_progress)
+        (void)bt_boot_retry_failed(&g_bt_boot_retry, ux_now_us(), 1);
+    return ok;
 }
 
 static void hci_send_cmd_nb(uint16_t opcode, const uint8_t *params, uint8_t len) {
@@ -2818,9 +2841,8 @@ _Static_assert(sizeof(nvm_blob_t) <= 4096u, "application settings exceed NVM sec
 static nvm_blob_t g_nvm;
 static uint32_t g_nvm_saved_sig;
 static uint8_t g_nvm_loaded;
-static uint8_t g_nvm_fail;
 static uint8_t g_nvm_saved_valid;
-static uint8_t g_nvm_retry_skip;
+static nvm_save_retry_t g_nvm_retry;
 static int g_nvm_load_rc = -99;
 static int g_nvm_last_save_rc = -99;
 static uint32_t g_nvm_dbg[4];
@@ -3399,7 +3421,7 @@ static void hid_cfg_poll(void) {
         r[i] = 0u;
 #if STADIA_A20
     if (g_hid_cfg_from_ble && !a20_cfg_ble_paired() &&
-        (op == 0x03u || op == 0x04u || op == 0x06u || op == 0x0Au)) {
+        (op == 0x03u || op == 0x04u || op == 0x06u || op == 0x0Au || op == 0x70u)) {
         hid_cfg_reply(op, 0, 0u, 7u);
         return;
     }
@@ -4002,6 +4024,12 @@ static void hid_cfg_poll(void) {
             hid_cfg_reply(op, 0, 0u, HID_CFG_STATUS_LOCKED);
             break;
         }
+        if (sdp_low_battery_refuse(g_bat_soc, usb_host_present() ||
+                                                   (g_chg_reg08 != 0xFFu &&
+                                                    (g_chg_reg08 & 0x04u) != 0u))) {
+            hid_cfg_reply(op, 0, 0u, HID_CFG_STATUS_LOW_BATTERY);
+            break;
+        }
         g_hid_sdp_req = 1u;
         g_hid_sdp_wait = 400u;
         hid_cfg_reply(op, 0, 0u, 0u);
@@ -4135,9 +4163,7 @@ static void nvm_diag_reboot(void) {
     nvm_diag_flush();
     for (volatile uint32_t d = 0u; d < 300000u; ++d) {
     }
-    REG32(0xE000ED0Cu) = (0x5FAu << 16) | (1u << 2); /* AIRCR SYSRESETREQ */
-    for (;;) {
-    }
+    watchdog_intentional_reset();
 }
 
 /* ---- Persistence probes (read-only; safe to run any time) ------------ *
@@ -4445,7 +4471,13 @@ static void nvm_diag_enter_sdp(void) {
     nvm_diag_flush();
     if (tree && run) {
         uint32_t arg = 0xEB100000u;
+        /* The ROM soft-resets into serial download; mark it intentional so
+         * the next firmware boot does not count it as a fault. */
+        watchdog_mark_intentional_reset();
         tree->runBootloader(&arg);
+        /* Returned instead of resetting: the marker must not mask a later
+         * fault reset. */
+        SNVS_LPGPR2 = WDOG_FAULT_MAGIC | g_wdog_faults;
     }
     usb_cdc_puts("S failed\r\n");
     nvm_diag_flush();
@@ -4600,6 +4632,8 @@ static void nvm_diag_bee_enable(void) {
     nvm_diag_dump_window("E KVS boot   ", KVS_BOOT_ADDR);
 }
 static uint8_t g_user_blocked_peer[6], g_user_block_valid = 0u;
+/* Bounded automatic re-page after a Classic paging failure/timeout. */
+static classic_repage_t g_classic_repage;
 #if STADIA_BLE_RECONNECT_FIX
 static uint8_t g_radio_sleep_pending = 0u;
 #endif
@@ -4717,6 +4751,7 @@ static int bt_peer_blocked(const uint8_t bd[6]) {
 }
 
 static void bt_user_disconnect_or_reset(int clear_key) {
+    classic_repage_cancel(&g_classic_repage);
 #if STADIA_BLE_PROFILE
     if (g_controller_profile == PROFILE_STADIA_BLE) {
         haptics_stop_all();
@@ -4792,7 +4827,7 @@ static void bt_user_disconnect_or_reset(int clear_key) {
                   "reconnect)\r\n");
 }
 
-static void bt_start_reconnect(void) {
+static void bt_start_reconnect_now(void) {
 #if STADIA_BLE_PROFILE
     if (g_controller_profile == PROFILE_STADIA_BLE) {
         uint8_t on = 1;
@@ -4828,6 +4863,60 @@ static void bt_start_reconnect(void) {
     }
 }
 
+/* Explicit reconnect (user gesture, profile/slot switch, wake, cable loss)
+ * starts with a fresh re-page budget; the automatic re-page below does not. */
+static void bt_start_reconnect(void) {
+    classic_repage_cancel(&g_classic_repage);
+    bt_start_reconnect_now();
+}
+
+static void classic_repage_schedule(void) {
+    if (g_controller_profile == PROFILE_STADIA_BLE || g_wired_input || g_radio_muted ||
+        !g_last_peer_valid || bt_peer_blocked(g_last_peer_bd)) {
+        classic_repage_cancel(&g_classic_repage);
+        return;
+    }
+    (void)classic_repage_failed(&g_classic_repage, ux_now_us());
+}
+
+static void classic_repage_poll(uint32_t now) {
+    if (!g_classic_repage.pending)
+        return;
+    if (g_controller_profile == PROFILE_STADIA_BLE || g_wired_input || g_radio_muted ||
+        g_bt.connected || !g_last_peer_valid || bt_peer_blocked(g_last_peer_bd)) {
+        classic_repage_cancel(&g_classic_repage);
+        return;
+    }
+    if (g_bt.reconn_state != 0u) {
+        classic_repage_superseded(&g_classic_repage);
+        return;
+    }
+    if (!classic_repage_take(&g_classic_repage, now))
+        return;
+    bt_start_reconnect_now();
+    if (g_bt.reconn_state == 0u)
+        classic_repage_cancel(&g_classic_repage); /* page refused: no key/blocked */
+}
+
+/* Retry a failed radio bootstrap a bounded number of times, only while the
+ * pad is actually radio-less and not on a wired host. */
+static void bt_boot_retry_poll(int *has_bt, int has_led, uint32_t i2c_base, uint8_t lp_addr,
+                               uint32_t now) {
+    int eligible = !*has_bt && !g_usb_cfg && !g_wired_input && g_ux_timer_ready;
+    if (!bt_boot_retry_take(&g_bt_boot_retry, now, eligible))
+        return;
+    watchdog_kick();
+    g_bt_boot_retry_in_progress = 1u;
+    *has_bt = bt_boot_and_advertise(has_led, i2c_base, lp_addr);
+    g_bt_boot_retry_in_progress = 0u;
+    watchdog_kick();
+    if (*has_bt) {
+        if (g_last_peer_valid)
+            bt_start_reconnect();
+    } else
+        (void)bt_boot_retry_failed(&g_bt_boot_retry, ux_now_us(), 0);
+}
+
 /* Every reconnect state and the ACL in-flight count needs a deadline:
  * a lost HCI event must not block reconnect until reboot, and lost
  * NumberOfCompletedPackets must not stop reports on a live link.
@@ -4846,6 +4935,8 @@ static void bt_link_timeouts(uint32_t now) {
         ++g_bt_reconn_timeouts;
         if (state == 1u && g_last_peer_valid)
             hci_send_cmd_nb(0x0408u, g_last_peer_bd, 6u);
+        if (state == 1u)
+            classic_repage_schedule();
         if (g_bt.connected) {
             uint8_t disc[3] = {(uint8_t)g_bt.acl_handle, (uint8_t)((g_bt.acl_handle >> 8) & 0x0Fu),
                                0x13u};
@@ -5055,6 +5146,7 @@ static void bt_handle_hci_event(const uint8_t *buf, uint32_t len) {
                 g_bt.peer_bd_addr[i] = buf[5u + i];
             }
             g_bt.connected = 1u;
+            classic_repage_cancel(&g_classic_repage);
             uint8_t dummy_key[16];
             if (bt_link_key_find(g_bt.peer_bd_addr, dummy_key)) {
                 for (uint32_t i = 0u; i < 6u; ++i)
@@ -5069,6 +5161,7 @@ static void bt_handle_hci_event(const uint8_t *buf, uint32_t len) {
             }
         } else if (g_bt.reconn_state == 1u) {
             g_bt.reconn_state = 0u;
+            classic_repage_schedule();
             if (!g_radio_muted) {
                 uint8_t scan_both = 0x03u;
                 hci_send_cmd_nb(0x0C1Au, &scan_both, 1u);
@@ -5094,6 +5187,7 @@ static void bt_handle_hci_event(const uint8_t *buf, uint32_t len) {
         /* HCI_Authentication_Complete */
         if (buf[2] != 0x00u && g_bt.connected) {
             g_bt.reconn_state = 0u;
+            classic_repage_cancel(&g_classic_repage);
             int user_reset = bt_peer_blocked(g_bt.peer_bd_addr);
             if (!user_reset)
                 bt_link_key_clear_peer(g_bt.peer_bd_addr);
@@ -5315,8 +5409,9 @@ static uint32_t g_lock_led_until;
 static uint8_t g_lock_led_locked;
 static uint32_t g_led_written_base;
 static uint8_t g_led_written_addr;
-static uint8_t g_led_retry_wait = 0u;
+static led_retry_t g_led_retry;
 static uint32_t g_led_retry_us, g_led_retry_ticks;
+static uint8_t g_led_retry_timer_ready;
 static uint32_t g_led_last_write_us;
 static led_phase_t g_led_phase_player, g_led_phase_cal;
 
@@ -5325,11 +5420,16 @@ static led_phase_t g_led_phase_player, g_led_phase_cal;
  * and a host streaming DualSense lightbar colours would otherwise put
  * four blocking I2C writes into as many loop passes as it sends. */
 static void lp5562_render(uint32_t base, uint8_t addr, uint32_t now, int force) {
-    if (g_led_retry_wait) {
-        if (g_ux_timer_ready ? (uint32_t)(now - g_led_retry_us) < 20000u
-                             : (uint32_t)(DIAG_STATUS->ticks - g_led_retry_ticks) < 1024u)
+    if (g_led_retry.failures) {
+        /* Elapsed in the time base the failure was stamped in; ~12k ticks/s
+         * before the microsecond timer is up. Forced renders bypass. */
+        uint32_t elapsed_ticks = (uint32_t)(DIAG_STATUS->ticks - g_led_retry_ticks);
+        uint32_t elapsed_us =
+            g_led_retry_timer_ready
+                ? (uint32_t)(now - g_led_retry_us)
+                : (elapsed_ticks >= 12000u ? LED_RETRY_MAX_US : elapsed_ticks * 1000u / 12u);
+        if (led_retry_waiting(&g_led_retry, elapsed_us, force))
             return;
-        g_led_retry_wait = 0u;
     }
     uint8_t desired[4], orange = 0u, white = 0u;
     int overlay = 0;
@@ -5459,10 +5559,13 @@ static void lp5562_render(uint32_t base, uint8_t addr, uint32_t now, int force) 
     g_led_written_addr = addr;
     g_led_written_valid = (uint8_t)good;
     g_led_last_write_us = now;
-    if (!good) {
-        g_led_retry_wait = 1u;
+    if (good) {
+        led_retry_succeeded(&g_led_retry);
+    } else {
+        led_retry_failed(&g_led_retry);
         g_led_retry_us = now;
         g_led_retry_ticks = DIAG_STATUS->ticks;
+        g_led_retry_timer_ready = g_ux_timer_ready;
     }
 }
 
@@ -5494,6 +5597,7 @@ static void ccm_set_clpcr(uint32_t val) {
  * Wakeup source: Stadia button (GPIO2_11, active-LOW -> IRQ 82 in GPC_IMR3). */
 static void stadia_enter_sleep(int *has_bt, int has_led, uint32_t i2c_base, uint8_t lp_addr,
                                uint16_t idle_sticks[6], uint8_t mode) {
+    classic_repage_cancel(&g_classic_repage);
     watchdog_disable(); /* suspend is unbounded; re-armed on wake below */
     if (mode < 1u || mode > 4u)
         mode = 4u;
@@ -5847,6 +5951,8 @@ static void stadia_enter_sleep(int *has_bt, int has_led, uint32_t i2c_base, uint
 }
 
 static void stadia_power_off(int has_bt, int has_led, uint32_t i2c_base, uint8_t lp_addr) {
+    classic_repage_cancel(&g_classic_repage);
+    bt_boot_retry_cancel(&g_bt_boot_retry);
     watchdog_disable(); /* a failed PMIC kill must not reboot the pad */
 #if STADIA_XBOX_A2DP
     a2dp_clear_stream();
@@ -5971,6 +6077,7 @@ static void disable_watchdogs(void) {
  * old selection returns on the next boot. */
 static void host_slot_switch(int direction, int *has_bt, int has_led, uint32_t i2c_base,
                              uint8_t lp_addr) {
+    classic_repage_cancel(&g_classic_repage);
     uint8_t next = host_slot_step(host_current_slot(), direction);
     host_mirrors_stash();
     if (g_controller_profile == PROFILE_STADIA_BLE)
@@ -6013,6 +6120,7 @@ static void host_slot_switch(int direction, int *has_bt, int has_led, uint32_t i
 
 static void controller_set_profile(uint8_t target, int *has_bt, int has_led, uint32_t i2c_base,
                                    uint8_t lp_addr) {
+    classic_repage_cancel(&g_classic_repage);
 #if STADIA_XBOX_A2DP
     a2dp_clear_stream();
 #endif
@@ -6403,6 +6511,7 @@ static void __attribute__((used, noinline)) app_entry(void) {
             if (!g_wired_input) {
                 g_wired_input = 1u;
                 g_radio_muted = 1u;
+                classic_repage_cancel(&g_classic_repage);
                 last_led_state = 0xFFu;
                 if (has_bt) {
                     /* Cable-only profiles drop Bluetooth input. Xbox BLE keeps
@@ -6469,6 +6578,9 @@ static void __attribute__((used, noinline)) app_entry(void) {
             bt_poll_uart(&in);
             bt_link_timeouts(loop_now);
         }
+        bt_boot_retry_poll(&has_bt, has_led, i2c_base, lp_addr, loop_now);
+        if (has_bt)
+            classic_repage_poll(loop_now);
         DIAG_STATUS->ticks += 1u;
 
         rumble_env_poll_all();
@@ -6521,18 +6633,12 @@ static void __attribute__((used, noinline)) app_entry(void) {
 #if STADIA_NOR
             /* Persist bond/key changes.  Delayed past the first ~20 s so a
              * flash write can never endanger early boot. */
-            if (g_nvm_retry_skip)
-                g_nvm_retry_skip--;
-            else if (DIAG_STATUS->ticks > 240000u) {
+            if (DIAG_STATUS->ticks > 240000u) {
                 uint32_t sig = nvm_signature();
-                if (!g_nvm_saved_valid || sig != g_nvm_saved_sig) {
+                int pending = !g_nvm_saved_valid || sig != g_nvm_saved_sig;
+                if (nvm_save_retry_step(&g_nvm_retry, sig, pending)) {
                     int rc = nvm_save();
-                    if (rc != 0) {
-                        if (g_nvm_fail < 4u)
-                            g_nvm_fail++;
-                        g_nvm_retry_skip = (uint8_t)((1u << g_nvm_fail) - 1u);
-                    } else
-                        g_nvm_fail = 0u;
+                    nvm_save_retry_result(&g_nvm_retry, sig, rc == 0);
                     if (g_usb_cfg && g_usb_dtr) {
                         usb_cdc_puts("NVM save rc=");
                         usb_cdc_put_hex32((uint32_t)rc);

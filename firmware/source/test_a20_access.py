@@ -58,7 +58,7 @@ static int nvm_save_calibration(void){cal_saves++;return 0;}
 static void command(uint8_t op,uint8_t n,uint8_t x,uint8_t y) {
     uint8_t c[64]={0}, r[59]={0}; c[3]=x;c[4]=y; result=0xee; (void)r;
 ''' + gate + r'''    switch(op) {
-    case 0x03: case 0x04: case 0x06: case 0x0A: result=0; break;
+    case 0x03: case 0x04: case 0x06: case 0x0A: case 0x70: result=0; break;
 ''' + cases + r'''
     default: assert(0);
     }
@@ -70,6 +70,7 @@ int main(void) {
     command(0x04,2,1,0); assert(result==7);
     command(0x06,0,0,0); assert(result==7); /* unpaired reset defaults */
     command(0x0A,0,0,0); assert(result==7); /* unpaired enter SDP */
+    command(0x70,0,0,0); assert(result==7); /* unpaired diagnostics */
     command(0x22,2,1,10); assert(result==7 && g_a20_tuning[1]==0);
     command(0x24,0,0,0); assert(result==7 && !g_a20_cal_request);
     command(0x25,1,0,0); assert(result==7 && !calls);
@@ -94,6 +95,7 @@ int main(void) {
     command(0x03,1,0,0); assert(result==0);
     command(0x06,0,0,0); assert(result==0);
     command(0x0A,0,0,0); assert(result==0);
+    command(0x70,0,0,0); assert(result==0); /* USB diagnostics */
     /* Host log: reading is open, clearing takes the paired-BLE gate. */
     { const uint8_t pkt[]={0x10,1,2}; host_log_add(0,0,2,pkt,3); }
     g_hid_cfg_from_ble=1; g_ble.connected=1; g_ble.encrypted=0;
