@@ -438,6 +438,30 @@ object UsbHid {
         }
     }
 
+    /** Distinct attached devices with this VID/PID, for the one-controller gate. */
+    @JvmStatic
+    @Synchronized
+    fun countUsbDevices(
+        vendorId: Int,
+        productId: Int,
+    ): Int {
+        val manager = usb ?: return 0
+        if (!hasUsbHost) return 0
+        return try {
+            manager.deviceList.values
+                .filter { d ->
+                    d.vendorId == vendorId &&
+                        d.productId == productId &&
+                        (0 until d.interfaceCount).any {
+                            d.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_HID
+                        }
+                }.distinctBy { it.deviceName }
+                .size
+        } catch (_: RuntimeException) {
+            0
+        }
+    }
+
     @JvmStatic
     @Synchronized
     fun usbDeviceProduct(

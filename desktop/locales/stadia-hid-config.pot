@@ -1808,3 +1808,9 @@ msgstr ""
 
 msgid "Authors"
 msgstr ""
+
+msgid "A flashloader is already running, but the controller lock state was not verified in this session. Power the controller off fully, re-enter update mode, and install again"
+msgstr ""
+
+msgid "Battery too low for update mode: charge the controller, then try again"
+msgstr ""

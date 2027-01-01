@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use hidapi::{HidApi, HidDevice};
 
 use stadia_core::fuse_checks::{
-    unlock_state_from_product, ObservedDevice, UnlockState, BOOTLOADER_ID, FLASHLOADER_ID, SDP_ID,
-    STOCK_ID,
+    flash_entry_decision, unlock_state_from_product, FlashDeviceCounts, FlashEntryDecision,
+    ObservedDevice, UnlockState, BOOTLOADER_ID, FLASHLOADER_ID, SDP_ID, STOCK_ID,
 };
 
 pub use stadia_core::flasher::{
@@ -244,16 +244,64 @@ fn device_present(id: (u16, u16)) -> bool {
         .unwrap_or(false)
 }
 
-fn sdp_product() -> Option<String> {
+/// Distinct SDP/flashloader devices and the SDP product string, from one
+/// enumeration. HID interfaces of one device share its path, so dedupe by
+/// path: the counts are controllers, not endpoints.
+fn update_mode_devices() -> (FlashDeviceCounts, Option<String>) {
     let _guard = crate::HID_ENUM_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    let api = HidApi::new().ok()?;
-    let product = api
-        .device_list()
-        .find(|d| d.vendor_id() == SDP_ID.0 && d.product_id() == SDP_ID.1)
-        .map(|d| d.product_string().unwrap_or_default().to_owned());
-    product
+    let Ok(api) = HidApi::new() else {
+        return (FlashDeviceCounts::default(), None);
+    };
+    let mut sdp_paths = std::collections::HashSet::new();
+    let mut flashloader_paths = std::collections::HashSet::new();
+    let mut sdp_product = None;
+    for info in api.device_list() {
+        match (info.vendor_id(), info.product_id()) {
+            SDP_ID => {
+                if sdp_paths.insert(info.path().to_bytes().to_vec()) && sdp_product.is_none() {
+                    sdp_product = info.product_string().map(str::to_owned);
+                }
+            }
+            FLASHLOADER_ID => {
+                flashloader_paths.insert(info.path().to_bytes().to_vec());
+            }
+            _ => {}
+        }
+    }
+    (
+        FlashDeviceCounts {
+            sdp: sdp_paths.len(),
+            flashloader: flashloader_paths.len(),
+        },
+        sdp_product,
+    )
+}
+
+fn entry_refusal(decision: FlashEntryDecision) -> String {
+    use crate::i18n::t;
+    match decision {
+        FlashEntryDecision::RefuseMultipleDevices => {
+            t("Connect one controller in update mode at a time")
+        }
+        FlashEntryDecision::RefuseUnverifiedFlashloader => t(
+            "A flashloader is already running, but the controller lock state was not verified in this session. Power the controller off fully, re-enter update mode, and install again",
+        ),
+        // Fail closed on an unreadable lock state too: only FR Blank
+        // proves the fuse is burned, so unknown + custom image stops here
+        // exactly like locked + custom image.
+        FlashEntryDecision::RefuseLocked => t(
+            "Controller is locked (SP/SE Blank). Unsigned or custom firmware needs the one-time, permanent FIELD_RETURN eFuse unlock first",
+        ),
+        FlashEntryDecision::RefuseUnknownLockState => t(
+            "Lock state unknown: the controller in update mode reports neither SP/SE Blank nor FR Blank. Unsigned or custom firmware is not installed until the state can be read",
+        ),
+        FlashEntryDecision::RefuseNoDevice => t("No controller in update mode on USB"),
+        FlashEntryDecision::AllowSdp(_) | FlashEntryDecision::AllowFlashloader => {
+            t("No controller in update mode on USB")
+        }
+    }
 }
 
 pub fn wait_for_update_mode(wait: Duration) -> Result<(), String> {
@@ -272,20 +320,36 @@ pub fn wait_for_update_mode(wait: Duration) -> Result<(), String> {
 }
 
 pub fn restart_normally() -> Result<(), String> {
-    let sdp_present = device_present(SDP_ID);
-    let loader_present = device_present(FLASHLOADER_ID);
-    if sdp_present && loader_present {
-        return Err(crate::i18n::t(
-            "Connect one controller in update mode at a time",
-        ));
-    }
-    if sdp_present {
-        let loader =
-            include_bytes!("../../firmware/tools/stadiatool/data/restricted_ivt_flashloader.bin");
-        let mut sdp = open_hid(SDP_ID, Duration::from_secs(5))?;
-        load_flashloader(&mut sdp, loader)?;
-    } else if !loader_present {
-        return Err(crate::i18n::t("No controller in update mode on USB"));
+    // Restarting writes nothing, so the lock state does not gate it
+    // (`official`); only an ambiguous set of devices is refused.
+    let (counts, _) = update_mode_devices();
+    match flash_entry_decision(true, None, counts, false) {
+        FlashEntryDecision::AllowSdp(_) => {
+            let loader = include_bytes!(
+                "../../firmware/tools/stadiatool/data/restricted_ivt_flashloader.bin"
+            );
+            let mut sdp = open_hid(SDP_ID, Duration::from_secs(5))?;
+            load_flashloader(&mut sdp, loader)?;
+            drop(sdp);
+            let deadline = Instant::now() + Duration::from_secs(15);
+            loop {
+                let (counts, _) = update_mode_devices();
+                match flash_entry_decision(true, None, counts, false) {
+                    FlashEntryDecision::AllowFlashloader => break,
+                    FlashEntryDecision::RefuseMultipleDevices => {
+                        return Err(entry_refusal(FlashEntryDecision::RefuseMultipleDevices))
+                    }
+                    _ if Instant::now() >= deadline => {
+                        return Err(crate::i18n::t(
+                            "The flashloader did not appear after loading it",
+                        ))
+                    }
+                    _ => std::thread::sleep(Duration::from_millis(250)),
+                }
+            }
+        }
+        FlashEntryDecision::AllowFlashloader => {}
+        refusal => return Err(entry_refusal(refusal)),
     }
     let mut transport = open_hid(FLASHLOADER_ID, Duration::from_secs(15))?;
     Flashloader::new(&mut transport).reset()
@@ -302,39 +366,47 @@ pub fn install(
 ) -> Result<(), String> {
     use crate::i18n::t;
 
-    if !device_present(FLASHLOADER_ID) {
+    let (mut counts, mut product) = update_mode_devices();
+    if counts.sdp == 0 && counts.flashloader == 0 {
         progress(Progress::WaitingForUpdateMode);
         wait_for_update_mode(wait)?;
+        (counts, product) = update_mode_devices();
     }
-    if !device_present(FLASHLOADER_ID) {
-        // Fail closed on an unreadable lock state too: only FR Blank
-        // proves the fuse is burned, so unknown + custom image stops here
-        // exactly like locked + custom image.
-        let state = unlock_state_from_product(sdp_product().as_deref());
-        if state != UnlockState::Unlocked && !official {
-            return Err(if state == UnlockState::Locked {
-                t("Controller is locked (SP/SE Blank). Unsigned or custom firmware needs the one-time, permanent FIELD_RETURN eFuse unlock first")
-            } else {
-                t("Lock state unknown: the controller in update mode reports neither SP/SE Blank nor FR Blank. Unsigned or custom firmware is not installed until the state can be read")
+    let sdp_state = (counts.sdp == 1).then(|| unlock_state_from_product(product.as_deref()));
+    match flash_entry_decision(official, sdp_state, counts, false) {
+        FlashEntryDecision::AllowFlashloader => {}
+        FlashEntryDecision::AllowSdp(state) => {
+            progress(match state {
+                UnlockState::Unlocked => Progress::UnlockedController,
+                UnlockState::Locked => Progress::LockedOfficialImage,
+                UnlockState::Unknown => Progress::UnknownStateOfficialImage,
             });
-        }
-        progress(match state {
-            UnlockState::Unlocked => Progress::UnlockedController,
-            UnlockState::Locked => Progress::LockedOfficialImage,
-            UnlockState::Unknown => Progress::UnknownStateOfficialImage,
-        });
-        progress(Progress::LoadingFlashloader);
-        let mut sdp = open_hid(SDP_ID, Duration::from_secs(5))?;
-        load_flashloader(&mut sdp, files.flashloader)?;
-        drop(sdp);
-        let deadline = Instant::now() + wait.max(Duration::from_secs(30));
-        while !device_present(FLASHLOADER_ID) {
-            if Instant::now() >= deadline {
-                return Err(t("The flashloader did not appear after loading it"));
+            progress(Progress::LoadingFlashloader);
+            let mut sdp = open_hid(SDP_ID, Duration::from_secs(5))?;
+            load_flashloader(&mut sdp, files.flashloader)?;
+            drop(sdp);
+            // The flashloader that appears is the one this session just
+            // loaded, after the SDP lock check above; re-run the gate on
+            // the new enumeration so a second device joining meanwhile
+            // still refuses the write.
+            let session_verified_unlocked = state == UnlockState::Unlocked;
+            let deadline = Instant::now() + wait.max(Duration::from_secs(30));
+            loop {
+                let (counts, _) = update_mode_devices();
+                match flash_entry_decision(official, None, counts, session_verified_unlocked) {
+                    FlashEntryDecision::AllowFlashloader => break,
+                    FlashEntryDecision::RefuseMultipleDevices => {
+                        return Err(entry_refusal(FlashEntryDecision::RefuseMultipleDevices))
+                    }
+                    _ if Instant::now() >= deadline => {
+                        return Err(t("The flashloader did not appear after loading it"))
+                    }
+                    _ => std::thread::sleep(Duration::from_millis(500)),
+                }
             }
-            std::thread::sleep(Duration::from_millis(500));
+            std::thread::sleep(Duration::from_millis(600));
         }
-        std::thread::sleep(Duration::from_millis(600));
+        refusal => return Err(entry_refusal(refusal)),
     }
     progress(Progress::FlashloaderReady);
     let mut transport = open_hid(FLASHLOADER_ID, Duration::from_secs(30))?;

@@ -1301,6 +1301,12 @@ msgstr "已请求重启"
 msgid "Connect one controller in update mode at a time"
 msgstr "请一次仅连接一个处于更新模式的手柄"
 
+msgid "A flashloader is already running, but the controller lock state was not verified in this session. Power the controller off fully, re-enter update mode, and install again"
+msgstr "flashloader 已在运行，但本次会话未验证手柄的锁定状态。请将手柄完全关机，重新进入更新模式后再安装"
+
+msgid "Battery too low for update mode: charge the controller, then try again"
+msgstr "电量过低，无法进入更新模式：请为手柄充电后重试"
+
 msgid "Unplug the controller, turn it off, then reconnect without holding any buttons"
 msgstr "拔下手柄，关机后在不按任何按键的情况下重新连接"
 

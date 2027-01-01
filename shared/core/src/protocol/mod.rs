@@ -113,14 +113,15 @@ pub fn status_name(s: u8) -> &'static str {
         6 => "NOT_SUPPORTED",
         7 => "Pair the controller in Bluetooth settings, then reconnect",
         8 => "Tournament lock is on: hold Capture + Options + Menu on the controller to unlock",
+        9 => "Battery too low for update mode: charge the controller, then try again",
         _ => "ERROR",
     }
 }
 
 /// Status for display: machine-readable codes stay as-is, the
-/// human-readable statuses (7, 8) are translated.
+/// human-readable statuses (7, 8, 9) are translated.
 pub fn status_message(s: u8) -> String {
-    if s == 7 || s == 8 {
+    if matches!(s, 7 | 8 | 9) {
         t(status_name(s))
     } else {
         status_name(s).to_owned()

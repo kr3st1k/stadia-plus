@@ -2125,6 +2125,12 @@ msgstr "Запрошена перезагрузка"
 msgid "Connect one controller in update mode at a time"
 msgstr "Подключите только один контроллер в режиме обновления"
 
+msgid "A flashloader is already running, but the controller lock state was not verified in this session. Power the controller off fully, re-enter update mode, and install again"
+msgstr "Flashloader уже запущен, но состояние блокировки контроллера не проверялось в этой сессии. Полностью выключите контроллер, снова войдите в режим обновления и повторите установку"
+
+msgid "Battery too low for update mode: charge the controller, then try again"
+msgstr "Слишком низкий заряд для режима обновления: зарядите контроллер и попробуйте снова"
+
 msgid "No controller in update mode on USB"
 msgstr "По USB не найден контроллер в режиме обновления"
 

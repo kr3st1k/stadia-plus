@@ -248,45 +248,80 @@ impl ValidatedImage {
     }
 }
 
+/// Where an application image belongs in NOR flash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageTarget {
+    pub partition: &'static str,
+    pub offset: u32,
+    pub slot: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageError {
+    WrongSize(usize),
+    BootloaderImage,
+    InvalidBuildInfo,
+    /// Reset handler is not a Thumb address inside the image itself:
+    /// even, below its partition, in the gap past the image, or at/past
+    /// the exclusive image end.
+    BadResetHandler(u32),
+}
+
+/// The one application-image validation, shared by the file picker
+/// ([`validate_image`]) and the write path ([`Flashloader::flash`]) so
+/// the two cannot drift apart on partition bounds.
+pub fn image_target(image: &[u8]) -> Result<ImageTarget, ImageError> {
+    if image.len() != IMAGE_SIZE {
+        return Err(ImageError::WrongSize(image.len()));
+    }
+    if u32::from_be_bytes(image[0..4].try_into().unwrap()) == 0xD100_2041 {
+        return Err(ImageError::BootloaderImage);
+    }
+    let word = |offset: usize| u32::from_le_bytes(image[offset..offset + 4].try_into().unwrap());
+    if word(0x400) != 0x7473_15A2 || word(0x4FC) != 0x4786_CD88 || word(0x408) != 0x100 {
+        return Err(ImageError::InvalidBuildInfo);
+    }
+    let reset_handler = word(4);
+    let entry = reset_handler & !1;
+    let target = [
+        ("Application A", 0x6004_0000u32, 1u8),
+        ("Application B", 0x6084_0000, 2),
+    ]
+    .into_iter()
+    .find(|(_, offset, _)| (*offset..*offset + IMAGE_SIZE as u32).contains(&entry));
+    match target {
+        Some((partition, offset, slot)) if reset_handler & 1 != 0 => Ok(ImageTarget {
+            partition,
+            offset,
+            slot,
+        }),
+        _ => Err(ImageError::BadResetHandler(reset_handler)),
+    }
+}
+
 pub fn validate_image(bytes: &[u8], filename: String) -> Result<ValidatedImage, String> {
-    if bytes.len() != IMAGE_SIZE {
-        return Err(tf("Expected a {}-byte image", &[&IMAGE_SIZE]));
-    }
-    let bootable = u32::from_be_bytes(bytes[0..4].try_into().unwrap()) == 0xD100_2041;
-    if bootable {
-        return Err(t(
-            "Bootloader images are not supported; choose an application image",
-        ));
-    }
-    let build_info = &bytes[0x400..0x500];
-    let header = u32::from_le_bytes(build_info[0..4].try_into().unwrap());
-    let footer = u32::from_le_bytes(build_info[0xFC..0x100].try_into().unwrap());
-    let build_size = u32::from_le_bytes(build_info[8..12].try_into().unwrap());
-    if header != 0x7473_15A2 || footer != 0x4786_CD88 || build_size != 0x100 {
-        return Err(t(
-            "Not a Stadia Controller application image (invalid BuildInfo)",
-        ));
-    }
-    let reset_handler = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-    let (partition, offset, slot) = match reset_handler {
-        value if (0x6004_0000..=0x6080_0000).contains(&value) => ("Application A", 0x6004_0000, 1),
-        value if (0x6084_0000..=0x6100_0000).contains(&value) => ("Application B", 0x6084_0000, 2),
-        _ => {
-            return Err(tf(
-                "Cannot determine target partition for reset handler {}",
-                &[&format!("0x{reset_handler:08x}")],
-            ))
+    let target = image_target(bytes).map_err(|error| match error {
+        ImageError::WrongSize(_) => tf("Expected a {}-byte image", &[&IMAGE_SIZE]),
+        ImageError::BootloaderImage => {
+            t("Bootloader images are not supported; choose an application image")
         }
-    };
+        ImageError::InvalidBuildInfo => {
+            t("Not a Stadia Controller application image (invalid BuildInfo)")
+        }
+        ImageError::BadResetHandler(reset_handler) => tf(
+            "Cannot determine target partition for reset handler {}",
+            &[&format!("0x{reset_handler:08x}")],
+        ),
+    })?;
     let hash = sha256_hex(bytes);
     let official = OFFICIAL_IMAGE_SHA256.contains(&hash.as_str());
     Ok(ValidatedImage {
         filename,
         size: bytes.len(),
         sha256: hash,
-        partition,
-        offset,
-        slot,
+        partition: target.partition,
+        offset: target.offset,
+        slot: target.slot,
         official,
         build: BuildStamp::from_image(bytes),
     })
@@ -621,39 +656,17 @@ impl<'a> Flashloader<'a> {
                 fcb_w25q128jw.len()
             ));
         }
-        if image.len() != IMAGE_SIZE {
-            return Err(format!(
-                "firmware image must be exactly {IMAGE_SIZE} bytes, got {}",
-                image.len()
-            ));
-        }
-        let word =
-            |offset: usize| u32::from_le_bytes(image[offset..offset + 4].try_into().unwrap());
-        if u32::from_be_bytes(image[0..4].try_into().unwrap()) == 0xD100_2041 {
-            return Err("bootloader images are not supported".into());
-        }
-        let info = 0x400;
-        if word(info) != 0x7473_15A2 || word(info + 0xFC) != 0x4786_CD88 || word(info + 8) != 0x100
-        {
-            return Err("invalid build info block".into());
-        }
-        let reset_handler = word(4);
-        let (partition, offset, slot) = if (0x6004_0000..0x6080_0000).contains(&reset_handler) {
-            ("Application A", 0x6004_0000u32, 1u32)
-        } else if (0x6084_0000..0x6100_0000).contains(&reset_handler) {
-            ("Application B", 0x6084_0000, 2)
-        } else {
-            return Err(format!(
-                "cannot determine partition for reset handler {reset_handler:#x}"
-            ));
-        };
-        if reset_handler & 1 == 0
-            || !(offset..offset + IMAGE_SIZE as u32).contains(&(reset_handler & !1))
-        {
-            return Err(format!(
-                "reset handler {reset_handler:#x} is outside the image"
-            ));
-        }
+        let target = image_target(image).map_err(|error| match error {
+            ImageError::WrongSize(size) => {
+                format!("firmware image must be exactly {IMAGE_SIZE} bytes, got {size}")
+            }
+            ImageError::BootloaderImage => "bootloader images are not supported".into(),
+            ImageError::InvalidBuildInfo => "invalid build info block".into(),
+            ImageError::BadResetHandler(reset_handler) => {
+                format!("reset handler {reset_handler:#x} is outside the image")
+            }
+        })?;
+        let (partition, offset, slot) = (target.partition, target.offset, u32::from(target.slot));
         progress(Progress::Target(partition, offset, image.len()));
 
         progress(Progress::DetectingMcu);

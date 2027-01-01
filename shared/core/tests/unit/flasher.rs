@@ -24,7 +24,7 @@ fn sha256_matches_nist_vectors() {
 
 #[test]
 fn validate_image_accepts_a_and_b_and_rejects_bad_inputs() {
-    let mut img_a = make_valid_image(0x6004_1234);
+    let mut img_a = make_valid_image(0x6004_1235);
     let stamp = b"@STADIA-BUILD@0.1.0+1a2b3c4.20261223T1200Z\0";
     img_a[0x600..0x600 + stamp.len()].copy_from_slice(stamp);
     let parsed = validate_image(&img_a, "fw.bin".into()).expect("valid A image");
@@ -34,23 +34,69 @@ fn validate_image_accepts_a_and_b_and_rejects_bad_inputs() {
     assert!(!parsed.official);
     assert_eq!(parsed.build.as_ref().unwrap().version, "0.1.0");
 
-    let img_b = make_valid_image(0x6084_5678);
+    let img_b = make_valid_image(0x6084_5679);
     let parsed_b = validate_image(&img_b, "b.bin".into()).expect("valid B image");
     assert_eq!(parsed_b.partition, "Application B");
     assert_eq!(parsed_b.slot, 2);
 
     assert!(validate_image(&[0u8; 100], "short.bin".into()).is_err());
 
-    let mut bootable = make_valid_image(0x6004_1234);
+    let mut bootable = make_valid_image(0x6004_1235);
     bootable[0..4].copy_from_slice(&0xD100_2041u32.to_be_bytes());
     assert!(validate_image(&bootable, "boot.bin".into()).is_err());
 
-    let mut bad_info = make_valid_image(0x6004_1234);
+    let mut bad_info = make_valid_image(0x6004_1235);
     bad_info[0x400] = 0;
     assert!(validate_image(&bad_info, "bad.bin".into()).is_err());
 
     let bad_reset = make_valid_image(0x2000_0000);
     assert!(validate_image(&bad_reset, "badreset.bin".into()).is_err());
+}
+
+#[test]
+fn image_target_reset_handler_boundaries() {
+    let end_a = 0x6004_0000 + IMAGE_SIZE as u32;
+    let end_b = 0x6084_0000 + IMAGE_SIZE as u32;
+    for (reset_handler, partition, offset, slot) in [
+        (0x6004_0001, "Application A", 0x6004_0000, 1),
+        (end_a - 1, "Application A", 0x6004_0000, 1),
+        (0x6084_0001, "Application B", 0x6084_0000, 2),
+        (end_b - 1, "Application B", 0x6084_0000, 2),
+    ] {
+        let image = make_valid_image(reset_handler);
+        assert_eq!(
+            image_target(&image),
+            Ok(ImageTarget {
+                partition,
+                offset,
+                slot
+            }),
+            "reset handler {reset_handler:#x}"
+        );
+        assert_eq!(
+            validate_image(&image, "fw.bin".into()).unwrap().offset,
+            offset
+        );
+    }
+    for reset_handler in [
+        0x6004_0000, // partition start but not Thumb
+        0x6004_1234, // inside the image but not Thumb
+        0x6003_FFFF, // below Application A
+        end_a + 1,   // exclusive image end
+        0x6020_0001, // gap between the image and the partition end
+        0x6080_0001, // old inclusive partition bound
+        0x6084_0000, // Application B start but not Thumb
+        end_b + 1,   // exclusive image end
+        0x6100_0001, // old inclusive partition bound
+    ] {
+        let image = make_valid_image(reset_handler);
+        assert_eq!(
+            image_target(&image),
+            Err(ImageError::BadResetHandler(reset_handler)),
+            "reset handler {reset_handler:#x}"
+        );
+        assert!(validate_image(&image, "fw.bin".into()).is_err());
+    }
 }
 
 struct FakeTransport {
@@ -210,6 +256,7 @@ fn flashloader_rejects_short_and_bootable_images_without_io() {
             bootable
         },
         make_valid_image(0x6004_1234),
+        make_valid_image(0x6004_0000 + IMAGE_SIZE as u32 + 1),
     ] {
         let mut t = FakeTransport {
             sent: Vec::new(),

@@ -1303,6 +1303,12 @@ msgstr "Restart requested"
 msgid "Connect one controller in update mode at a time"
 msgstr "Connect one controller in update mode at a time"
 
+msgid "A flashloader is already running, but the controller lock state was not verified in this session. Power the controller off fully, re-enter update mode, and install again"
+msgstr "A flashloader is already running, but the controller lock state was not verified in this session. Power the controller off fully, re-enter update mode, and install again"
+
+msgid "Battery too low for update mode: charge the controller, then try again"
+msgstr "Battery too low for update mode: charge the controller, then try again"
+
 msgid "Unplug the controller, turn it off, then reconnect without holding any buttons"
 msgstr "Unplug the controller, turn it off, then reconnect without holding any buttons"
 
