@@ -37,11 +37,11 @@
       name="twitter:image"
       content="https://kr3st1k.github.io/stadia-plus/assets/og.png?v=20261225a"
     />
-    <link rel="icon" href="assets/logo.svg?v=20261225a" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css?v=20261225a" />
-    <link rel="stylesheet" href="styles_views.css?v=20261225a" />
-    <link rel="stylesheet" href="styles_overlays.css?v=20261225a" />
-    <link rel="stylesheet" href="styles_features.css?v=20261225a" />
+    <link rel="icon" href="assets/logo.svg?v=20270101a" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css?v=20270101a" />
+    <link rel="stylesheet" href="styles_views.css?v=20270101a" />
+    <link rel="stylesheet" href="styles_overlays.css?v=20270101a" />
+    <link rel="stylesheet" href="styles_features.css?v=20270101a" />
     <script>
       try {
         var t = localStorage.getItem("stadia-theme");
@@ -61,7 +61,7 @@
         <a class="brand" href="#" id="brand" aria-label="Stadia+">
           <img
             class="brand-mark"
-            src="assets/logo.svg?v=20261225a"
+            src="assets/logo.svg?v=20270101a"
             alt=""
             aria-hidden="true"
           />
@@ -1484,6 +1484,44 @@
             data-i18n="tuningImport"
           ></button>
         </div>
+        <div class="option-divider"></div>
+        <label class="code-label" data-i18n="backupTitle"></label>
+        <p class="muted small" data-i18n="backupHint"></p>
+        <div class="row wrap">
+          <button
+            class="btn tonal"
+            type="button"
+            id="backup-download"
+            data-i18n="backupDownload"
+          ></button>
+          <button
+            class="btn outlined"
+            type="button"
+            id="backup-pick"
+            data-i18n="backupPick"
+          ></button>
+          <input id="backup-file" type="file" accept=".json,application/json" hidden />
+        </div>
+        <div class="row wrap">
+          <label class="option-row">
+            <input type="radio" name="backup-mode" value="replace" checked />
+            <span data-i18n="backupReplace"></span>
+          </label>
+          <label class="option-row">
+            <input type="radio" name="backup-mode" value="merge" />
+            <span data-i18n="backupMerge"></span>
+          </label>
+        </div>
+        <p class="muted small" id="backup-summary" role="status"></p>
+        <div class="row">
+          <button
+            class="btn filled"
+            type="button"
+            id="backup-apply"
+            data-i18n="backupApply"
+            disabled
+          ></button>
+        </div>
         <div class="dialog-actions">
           <button
             class="btn text"
@@ -1516,6 +1554,6 @@
 
     <div class="toasts" id="toasts" aria-live="polite"></div>
 
-    <script type="module" src="app.js?v=20261225e"></script>
+    <script type="module" src="app.js?v=20270101a"></script>
   </body>
 </html>

@@ -17,12 +17,12 @@ import {
   parseOptions,
   statusName,
   flashBatteryCheck,
-} from "./protocol.js?v=20261224b";
+} from "./protocol.js?v=20270101a";
 import {
   sdpUnlockState,
   pickHidDevice,
   outputReportSizes,
-} from "./flasher.js?v=20261224b";
+} from "./flasher.js?v=20270101a";
 import {
   LANGS,
   LANG_LABELS,
@@ -35,11 +35,17 @@ import {
   fmtMB,
   fmtMs,
   buildTimes,
-} from "./i18n.js?v=20261224b";
-import { createTuningUi } from "./tuning_ui.js?v=20261224b";
-import { createTestUi } from "./test_ui.js?v=20261224b";
-import { createFlashUi } from "./flash_ui.js?v=20261224b";
-import { createMacrosUi } from "./macros_ui.js?v=20261224b";
+} from "./i18n.js?v=20270101a";
+import { createTuningUi } from "./tuning_ui.js?v=20270101a";
+import { createTestUi } from "./test_ui.js?v=20270101a";
+import { createFlashUi } from "./flash_ui.js?v=20270101a";
+import { createMacrosUi } from "./macros_ui.js?v=20270101a";
+import {
+  createBackup,
+  parseBackup,
+  summarizeBackup,
+  applyBackup,
+} from "./backup.js?v=20270101a";
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -483,6 +489,78 @@ const flashUi = createFlashUi({
   setUnlockStatus,
   rebootToSdp,
 });
+
+let pendingBackup = null;
+function renderBackupSummary() {
+  const el = $("backup-summary");
+  const apply = $("backup-apply");
+  if (!pendingBackup) {
+    el.textContent = "";
+    apply.disabled = true;
+    return;
+  }
+  const summary = summarizeBackup(pendingBackup, state);
+  el.textContent =
+    t("backupSummary")
+      .replace("{profile}", PROFILES[summary.profile])
+      .replace("{changes}", summary.tuningChanges)
+      .replace("{slots}", summary.macroSlots)
+      .replace("{steps}", summary.macroSteps) +
+    (summary.hasMacros ? "" : ` · ${t("backupNoMacros")}`);
+  apply.disabled = false;
+}
+$("backup-download").onclick = () => {
+  try {
+    const backup = createBackup({
+      profile: state.tuningProfile,
+      record: state.record,
+      macros: state.macros,
+    });
+    const blob = new Blob([JSON.stringify(backup, null, 2)], {
+      type: "application/json",
+    });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "stadia-plus-backup.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  } catch (e) {
+    log(`backup: ${e.message}`);
+  }
+};
+$("backup-pick").onclick = () => $("backup-file").click();
+$("backup-file").onchange = async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file) return;
+  pendingBackup = parseBackup(await file.text());
+  if (!pendingBackup) {
+    renderBackupSummary();
+    toast(t("backupInvalid"));
+    log("backup import: invalid file", "warn");
+    return;
+  }
+  renderBackupSummary();
+};
+$("backup-apply").onclick = () => {
+  if (!pendingBackup) return;
+  const mode =
+    document.querySelector('input[name="backup-mode"]:checked')?.value ||
+    "replace";
+  const applied = applyBackup(pendingBackup, state, mode);
+  state.record = applied.record;
+  if (applied.macros) {
+    state.macros = applied.macros;
+    state.macroDraft = structuredClone(applied.macros[state.macroSlot]);
+    macrosUi.buildMacroControls();
+  }
+  tuningUi.syncTuningControls();
+  pendingBackup = null;
+  renderBackupSummary();
+  $("code-dialog").hidden = true;
+  toast(t("backupReady"));
+  log("backup loaded into editor (not written yet)", "warn");
+};
 
 const profileDropdown = createDropdown(
   $("tuning-profile-dd"),
