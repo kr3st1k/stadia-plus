@@ -26,6 +26,7 @@ import {
   formatHostLogEntry,
   MIN_FLASH_BATTERY_PERCENT,
   flashBatteryCheck,
+  flashloaderEntryAllowed,
   MACRO_SLOT_BYTES,
   macroSlotValid,
   encodeMacroSlot,
@@ -293,6 +294,44 @@ import {
     () => validateImage(new Uint8Array(10), "x.bin"),
     /1050984/,
   );
+  const withHandler = (handler) => {
+    const copy = new Uint8Array(img);
+    new DataView(copy.buffer).setUint32(4, handler, true);
+    return copy;
+  };
+  const infoB = await validateImage(withHandler(0x60840501), "b.bin");
+  assert.equal(infoB.partition, "Application B");
+  assert.equal(infoB.offset, 0x60840000);
+  // last Thumb address still inside the image is accepted
+  await validateImage(withHandler(0x60040000 + IMAGE_SIZE - 1), "end.bin");
+  // even handler (no Thumb bit), exclusive partition upper bounds, and
+  // handlers past the end of the image are rejected like the flasher
+  for (const handler of [
+    0x60040500,
+    0x60800000,
+    0x60800001,
+    0x61000000,
+    0x61000001,
+    0x60040000 + IMAGE_SIZE + 1,
+    0x60840000 + IMAGE_SIZE + 1,
+    0x6003ffff,
+  ]) {
+    await assert.rejects(
+      () => validateImage(withHandler(handler), "bad.bin"),
+      /reset handler|cannot determine/,
+      `handler 0x${handler.toString(16)}`,
+    );
+  }
+}
+// flash entry sequencing: custom needs SDP-unlocked recorded this session
+{
+  assert.equal(flashloaderEntryAllowed({ official: true }, false), true);
+  assert.equal(flashloaderEntryAllowed({ official: true }, undefined), true);
+  assert.equal(flashloaderEntryAllowed({ official: false }, true), true);
+  assert.equal(flashloaderEntryAllowed({ official: false }, false), false);
+  assert.equal(flashloaderEntryAllowed({ official: false }, undefined), false);
+  assert.equal(flashloaderEntryAllowed(null, true), false);
+  assert.equal(flashloaderEntryAllowed(undefined, true), false);
 }
 // sdpUnlocked
 assert.equal(sdpUnlocked("SE Blank RT Family"), false);
@@ -635,6 +674,46 @@ for (const flashId of [0x17ef, 0x17c8]) {
   assert.equal(decodeMacroSlot(damaged), null);
   assert.equal(macroSlotValid({ ...slot, trigger: 1 << 16 }), false); // Assistant
   assert.equal(macroSlotValid({ ...slot, trigger: 0 }), false);
+  // hardened field validation: integers and ranges everywhere
+  const step = slot.steps[0];
+  const withStep = (patch) => ({
+    ...slot,
+    steps: [{ ...step, ...patch }, slot.steps[1]],
+  });
+  assert.ok(macroSlotValid(withStep({ lx: -100, ry: 100, lt: 0, rt: 100 })));
+  assert.ok(macroSlotValid(withStep({ durationMs: 10 })));
+  for (const bad of [
+    null,
+    undefined,
+    {},
+    { ...slot, enabled: 1 },
+    { ...slot, enabled: "true" },
+    { ...slot, steps: null },
+    { ...slot, steps: [null] },
+    { ...slot, trigger: 1.5 },
+    { ...slot, trigger: -1 },
+    { ...slot, trigger: 1 << 17 },
+    { ...slot, trigger: "1" },
+    withStep({ buttons: 1 << 10 }),
+    withStep({ buttons: -2 }),
+    withStep({ buttons: 0.5 }),
+    withStep({ lx: -101 }),
+    withStep({ ly: 101 }),
+    withStep({ rx: 1.5 }),
+    withStep({ ry: NaN }),
+    withStep({ lt: -1 }),
+    withStep({ lt: 101 }),
+    withStep({ rt: 50.5 }),
+    withStep({ durationMs: 0 }),
+    withStep({ durationMs: 5 }),
+    withStep({ durationMs: 15 }),
+    withStep({ durationMs: 2560 }),
+    withStep({ durationMs: -100 }),
+    withStep({ durationMs: 100.5 }),
+    withStep({ durationMs: "100" }),
+  ]) {
+    assert.equal(macroSlotValid(bad), false, JSON.stringify(bad));
+  }
   const payloads = macroWritePayloads(2, image);
   let offset = 0;
   payloads.forEach((payload, i) => {
@@ -648,8 +727,16 @@ for (const flashId of [0x17ef, 0x17c8]) {
 
 // backup file: round-trip, validation, replace/merge summary
 {
-  const { createBackup, parseBackup, summarizeBackup, applyBackup } =
-    await import("../backup.js");
+  const backupModule = await import("../backup.js");
+  const {
+    MAX_BACKUP_BYTES,
+    createBackup,
+    parseBackup,
+    summarizeBackup,
+    applyBackup,
+    backupExportReady,
+  } = backupModule;
+  assert.equal("emptyMacro" in backupModule, false);
   const empty = { enabled: false, trigger: 0, steps: [] };
   const macro = {
     enabled: true,
@@ -688,7 +775,40 @@ for (const flashId of [0x17ef, 0x17c8]) {
   });
   assert.deepEqual(applyBackup(parsed, current, "replace").macros[1], empty);
   assert.deepEqual(applyBackup(parsed, current, "merge").macros[1], macro);
+  assert.equal(applyBackup(parsed, current, "replace").profile, 1);
   assert.throws(() => applyBackup(parsed, current, "nope"), /mode/);
+  // size cap is byte-accurate, not character count
+  const text = JSON.stringify(backup);
+  const atCap = text + " ".repeat(MAX_BACKUP_BYTES - text.length);
+  assert.equal(new TextEncoder().encode(atCap).length, MAX_BACKUP_BYTES);
+  assert.ok(parseBackup(atCap));
+  assert.equal(parseBackup(atCap + " "), null);
+  const multibyte = "é".repeat(MAX_BACKUP_BYTES / 2 + 1);
+  assert.ok(multibyte.length < MAX_BACKUP_BYTES);
+  assert.ok(new TextEncoder().encode(multibyte).length > MAX_BACKUP_BYTES);
+  assert.equal(parseBackup(multibyte), null);
+  // non-integer macro fields are rejected through the backup path too
+  const floatMacro = structuredClone(backup);
+  floatMacro.macros[0].steps[0].durationMs = 15;
+  assert.equal(parseBackup(JSON.stringify(floatMacro)), null);
+  const negativeTrigger = structuredClone(backup);
+  negativeTrigger.macros[0].steps[0].lt = -1;
+  assert.equal(parseBackup(JSON.stringify(negativeTrigger)), null);
+  // export gate: both record and macros must have loaded
+  assert.equal(
+    backupExportReady({ recordLoaded: true, macrosLoaded: true }),
+    true,
+  );
+  assert.equal(
+    backupExportReady({ recordLoaded: true, macrosLoaded: false }),
+    false,
+  );
+  assert.equal(
+    backupExportReady({ recordLoaded: false, macrosLoaded: true }),
+    false,
+  );
+  assert.equal(backupExportReady({}), false);
+  assert.equal(backupExportReady(null), false);
 }
 // diagnostics: interval stats and identifier masking
 {
@@ -700,9 +820,24 @@ for (const flashId of [0x17ef, 0x17c8]) {
   assert.equal(stats.mad, 0);
   assert.equal(stats.max, 100);
   assert.equal(intervalStats([]), null);
+  // zero intervals are real samples and stay in the stats
+  const zeros = intervalStats([0, 0, 10]);
+  assert.equal(zeros.count, 3);
+  assert.equal(zeros.min, 0);
+  assert.equal(zeros.median, 0);
+  assert.equal(intervalStats([0]).count, 1);
+  assert.equal(intervalStats([-5, 0, NaN, Infinity]).count, 1);
   assert.equal(
     maskIdentifier("Pad AA:BB:CC:DD:EE:FF serial 123456789012"),
     "Pad [mac] serial [id]",
+  );
+  assert.equal(
+    maskIdentifier("id 550e8400-e29b-41d4-a716-446655440000 end"),
+    "id [id] end",
+  );
+  assert.equal(
+    maskIdentifier("{550E8400-E29B-41D4-A716-446655440000}"),
+    "{[id]}",
   );
   assert.equal(maskIdentifier(null), null);
 }

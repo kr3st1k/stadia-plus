@@ -3,13 +3,12 @@ import {
   PROFILES,
   macroSlotValid,
   recordValid,
-} from "./protocol.js?v=20270101b";
+} from "./protocol.js?v=20270101c";
 
 export const BACKUP_FORMAT = "stadia-plus-backup";
 export const BACKUP_VERSION = 1;
-const MAX_BACKUP_BYTES = 256 * 1024;
+export const MAX_BACKUP_BYTES = 256 * 1024;
 
-const emptyMacro = () => ({ enabled: false, trigger: 0, steps: [] });
 const cloneMacro = (slot) => ({
   enabled: slot.enabled,
   trigger: slot.trigger,
@@ -37,6 +36,7 @@ export function createBackup({ profile, record, macros }) {
 
 export function parseBackup(text) {
   if (typeof text !== "string" || text.length > MAX_BACKUP_BYTES) return null;
+  if (new TextEncoder().encode(text).length > MAX_BACKUP_BYTES) return null;
   let data;
   try {
     data = JSON.parse(text);
@@ -131,9 +131,14 @@ export function applyBackup(backup, current, mode = "replace") {
     });
   }
   return {
+    profile: backup.profile,
     record: new Uint8Array(backup.tuning),
     macros,
   };
 }
 
-export { emptyMacro };
+// Export is only meaningful once the editor holds the record and macros
+// read from the connected controller, not the built-in defaults.
+export function backupExportReady(state) {
+  return state?.recordLoaded === true && state?.macrosLoaded === true;
+}

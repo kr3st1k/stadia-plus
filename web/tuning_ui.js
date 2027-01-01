@@ -12,7 +12,7 @@ import {
   exportRecord,
   importRecord,
   statusName,
-} from "./protocol.js?v=20270101b";
+} from "./protocol.js?v=20270101c";
 
 // Firmware remap order without Assistant (index 16): it is reserved for
 // controller gestures, so it is neither remappable nor an output target.
@@ -575,6 +575,7 @@ export function createTuningUi(ctx) {
     if (!parsed) throw new Error("invalid record reply");
     state.record = parsed.record;
     state.savedRecord = new Uint8Array(parsed.record);
+    state.recordLoaded = true;
     syncTuningControls();
     log(`tuning loaded for ${PROFILES[profile]}`, "ok");
   }
@@ -628,6 +629,7 @@ export function createTuningUi(ctx) {
       if (!parsed) throw new Error("invalid record reply");
       state.record = parsed.record;
       state.savedRecord = new Uint8Array(parsed.record);
+      state.recordLoaded = true;
       syncTuningControls();
       log(`tuning applied to ${PROFILES[state.tuningProfile]}`, "ok");
       toast(t("appliedToast"));

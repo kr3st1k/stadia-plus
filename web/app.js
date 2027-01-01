@@ -17,12 +17,12 @@ import {
   parseOptions,
   statusName,
   flashBatteryCheck,
-} from "./protocol.js?v=20270101b";
+} from "./protocol.js?v=20270101c";
 import {
   sdpUnlockState,
   pickHidDevice,
   outputReportSizes,
-} from "./flasher.js?v=20270101b";
+} from "./flasher.js?v=20270101c";
 import {
   LANGS,
   LANG_LABELS,
@@ -35,17 +35,19 @@ import {
   fmtMB,
   fmtMs,
   buildTimes,
-} from "./i18n.js?v=20270101b";
-import { createTuningUi } from "./tuning_ui.js?v=20270101b";
-import { createTestUi } from "./test_ui.js?v=20270101b";
-import { createFlashUi } from "./flash_ui.js?v=20270101b";
-import { createMacrosUi } from "./macros_ui.js?v=20270101b";
+} from "./i18n.js?v=20270101c";
+import { createTuningUi } from "./tuning_ui.js?v=20270101c";
+import { createTestUi } from "./test_ui.js?v=20270101c";
+import { createFlashUi } from "./flash_ui.js?v=20270101c";
+import { createMacrosUi } from "./macros_ui.js?v=20270101c";
 import {
+  MAX_BACKUP_BYTES,
   createBackup,
   parseBackup,
   summarizeBackup,
   applyBackup,
-} from "./backup.js?v=20270101b";
+  backupExportReady,
+} from "./backup.js?v=20270101c";
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -130,6 +132,9 @@ const state = {
   wakeLock: null,
   flashStage: "sdp",
   flashError: false,
+  sdpUnlockedRecorded: false,
+  recordLoaded: false,
+  macrosLoaded: false,
   record: new Uint8Array(DEFAULT_RECORD),
   savedRecord: new Uint8Array(DEFAULT_RECORD),
   calibrationDirty: false,
@@ -147,6 +152,11 @@ const state = {
   macroDraft: null,
 };
 let padVisible = false;
+function resetLoadedState() {
+  state.recordLoaded = false;
+  state.macrosLoaded = false;
+  state.sdpUnlockedRecorded = false;
+}
 
 // ------------------------------------------------------------------ toast / log
 function toast(message) {
@@ -491,6 +501,7 @@ const flashUi = createFlashUi({
 });
 
 let pendingBackup = null;
+let profileDropdown = null;
 function renderBackupSummary() {
   const el = $("backup-summary");
   const apply = $("backup-apply");
@@ -510,6 +521,11 @@ function renderBackupSummary() {
   apply.disabled = false;
 }
 $("backup-download").onclick = () => {
+  if (!backupExportReady(state)) {
+    toast(t("backupNotLoaded"));
+    log("backup export blocked: settings/macros not loaded", "warn");
+    return;
+  }
   try {
     const backup = createBackup({
       profile: state.tuningProfile,
@@ -533,6 +549,13 @@ $("backup-file").onchange = async (e) => {
   const file = e.target.files?.[0];
   e.target.value = "";
   if (!file) return;
+  if (file.size > MAX_BACKUP_BYTES) {
+    pendingBackup = null;
+    renderBackupSummary();
+    toast(t("backupInvalid"));
+    log("backup import: file too large", "warn");
+    return;
+  }
   pendingBackup = parseBackup(await file.text());
   if (!pendingBackup) {
     renderBackupSummary();
@@ -548,6 +571,8 @@ $("backup-apply").onclick = () => {
     document.querySelector('input[name="backup-mode"]:checked')?.value ||
     "replace";
   const applied = applyBackup(pendingBackup, state, mode);
+  state.tuningProfile = applied.profile;
+  profileDropdown?.setValue(applied.profile);
   state.record = applied.record;
   if (applied.macros) {
     state.macros = applied.macros;
@@ -562,12 +587,13 @@ $("backup-apply").onclick = () => {
   log("backup loaded into editor (not written yet)", "warn");
 };
 
-const profileDropdown = createDropdown(
+profileDropdown = createDropdown(
   $("tuning-profile-dd"),
   PROFILES,
   state.tuningProfile,
   (i) => {
     state.tuningProfile = i;
+    state.recordLoaded = false;
     if (state.device) tuningUi.loadRecord().catch((e) => log(e.message));
   },
 );
@@ -772,6 +798,7 @@ async function connect() {
       return;
     }
     state.device = device;
+    resetLoadedState();
     state.unlockStatus = "unknown";
     state.unlockProduct = "";
     state.awaitingUnlockCheck = false;
@@ -801,6 +828,7 @@ async function connect() {
 function disconnect() {
   state.device?.close().catch(() => {});
   state.device = null;
+  resetLoadedState();
   state.info = null;
   state.battery = null;
   clearInterval(state.telemetryTimer);
@@ -823,6 +851,7 @@ navigator.hid?.addEventListener("disconnect", (e) => {
   if (e.device === state.device) {
     log("controller disconnected", "warn");
     state.device = null;
+    resetLoadedState();
     state.battery = null;
     clearInterval(state.telemetryTimer);
     renderStatus();
@@ -883,6 +912,7 @@ async function rebootToSdp() {
     log("SDP sent, no reply (expected — device resets first)", "warn");
   }
   state.device = null;
+  resetLoadedState();
   state.battery = null;
   clearInterval(state.telemetryTimer);
   renderStatus();
@@ -952,6 +982,7 @@ $("factory-reset").onclick = async () => {
   try {
     const r = await command(OP.RESET);
     log(`reset status ${statusName(r.status)}`, "ok");
+    resetLoadedState();
     await refreshCard();
   } catch (e) {
     log(`reset: ${e.message}`);

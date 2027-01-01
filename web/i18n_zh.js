@@ -125,6 +125,8 @@ export const zh = {
     missingBattery: "电量至少 {min}%（当前 {now}%）— 请先给手柄充电",
     flashMissingPrefix: "还缺少：",
     flashReady: "一切就绪 — 从第 1 步或第 2 步开始",
+    flashNeedsSdpUnlock:
+      "自定义固件：请先执行第 2 步，让本次会话记录手柄已解锁，然后再写入",
     stageUpdate: "进入刷机模式",
     stageUpdateBody: "手柄将重启并作为新的 USB 设备出现",
     stageUpdateBtn: "重启",
@@ -166,6 +168,7 @@ export const zh = {
     backupReady: "备份已载入编辑器 — 请检查后应用并保存",
     backupSummary: "{profile}：{changes} 个调校值不同，{slots} 个宏槽，{steps} 步",
     backupNoMacros: "文件中没有宏",
+    backupNotLoaded: "请先连接手柄并等待其设置和宏加载完成，再下载备份",
     diagJitter: "抖动 (MAD)",
     close: "关闭",
     subSticks: "摇杆",

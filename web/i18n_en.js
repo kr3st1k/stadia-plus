@@ -134,6 +134,8 @@ export const en = {
       "battery at least {min}% (now {now}%) — charge the controller first",
     flashMissingPrefix: "Still needed:",
     flashReady: "Everything is ready — start with step 1 or 2",
+    flashNeedsSdpUnlock:
+      "Custom firmware: run step 2 first so this session records the controller as unlocked before writing",
     stageUpdate: "Enter flashing mode",
     stageUpdateBody: "The controller reboots and reappears as a new USB device",
     stageUpdateBtn: "Reboot",
@@ -177,6 +179,8 @@ export const en = {
     backupReady: "Backup loaded into the editor — review, then apply and save",
     backupSummary: "{profile}: {changes} tuning values differ, {slots} macro slots, {steps} steps",
     backupNoMacros: "no macros in file",
+    backupNotLoaded:
+      "Connect the controller and let its settings and macros load before downloading a backup",
     diagJitter: "Jitter (MAD)",
     close: "Close",
     subSticks: "Sticks",
