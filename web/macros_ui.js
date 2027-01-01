@@ -9,7 +9,7 @@ import {
   encodeMacroSlot,
   decodeMacroSlot,
   macroWritePayloads,
-} from "./protocol.js?v=20270101a";
+} from "./protocol.js?v=20270101c";
 
 export function createMacrosUi(ctx) {
   const { $, t, state, log, toast, checked, supports, card, hintEl } = ctx;
@@ -18,6 +18,7 @@ export function createMacrosUi(ctx) {
     if (!supports(CAP.MACROS)) {
       state.macros = null;
       state.macroDraft = null;
+      state.macrosLoaded = true;
       buildMacroControls();
       return;
     }
@@ -48,6 +49,7 @@ export function createMacrosUi(ctx) {
       );
     }
     state.macros = slots;
+    state.macrosLoaded = true;
     state.macroDraft = structuredClone(slots[state.macroSlot]);
     buildMacroControls();
   }

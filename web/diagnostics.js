@@ -1,6 +1,6 @@
 export function intervalStats(values) {
   const sorted = [...values]
-    .filter((value) => Number.isFinite(value) && value > 0)
+    .filter((value) => Number.isFinite(value) && value >= 0)
     .sort((a, b) => a - b);
   if (!sorted.length) return null;
   const at = (q) =>
@@ -25,6 +25,10 @@ export function intervalStats(values) {
 export function maskIdentifier(value) {
   if (!value) return null;
   return String(value)
+    .replace(
+      /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
+      "[id]",
+    )
     .replace(/\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/gi, "[mac]")
     .replace(/\b[0-9a-f]{12,}\b/gi, "[id]")
     .replace(/\b\d{10,}\b/g, "[id]");
