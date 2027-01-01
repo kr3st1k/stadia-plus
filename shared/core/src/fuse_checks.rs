@@ -416,3 +416,80 @@ pub fn post_check(serial_before: Option<&str>, after: Option<&ObservedDevice>) -
         UnlockState::Unknown => PostCheck::UnknownState,
     }
 }
+
+/// Distinct update-mode devices currently enumerated, one count per kind.
+/// Platform code dedupes its enumeration (HID interfaces of one device,
+/// repeated paths) before counting: these are controllers, not endpoints.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FlashDeviceCounts {
+    pub sdp: usize,
+    pub flashloader: usize,
+}
+
+/// Whether a firmware install may proceed from the devices present now.
+///
+/// The flashloader says nothing about the fuse, so a flashloader that was
+/// already running when the install started proves nothing about the
+/// controller behind it: custom firmware may only reach it when this
+/// session first saw the same controller in SDP as `FR Blank`
+/// (`session_verified_unlocked`) and loaded the flashloader itself.
+/// Official signed images need no unlock and may use either entry.
+/// More than one update-mode device is always refused: the write target
+/// would be a guess.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlashEntryDecision {
+    /// One SDP device; load the flashloader from it. Carries the lock
+    /// state read from its product string.
+    AllowSdp(UnlockState),
+    /// One flashloader, and the image/session combination above allows it.
+    AllowFlashloader,
+    /// More than one SDP or flashloader device, or both kinds at once.
+    RefuseMultipleDevices,
+    /// Custom image, flashloader already present, and no SDP unlock
+    /// verification earlier in this session.
+    RefuseUnverifiedFlashloader,
+    /// Custom image on a locked (`SP/SE Blank`) controller.
+    RefuseLocked,
+    /// Custom image and the SDP product string matches neither Blank family.
+    RefuseUnknownLockState,
+    /// No SDP or flashloader device present.
+    RefuseNoDevice,
+}
+
+impl FlashEntryDecision {
+    pub fn is_allowed(self) -> bool {
+        matches!(self, Self::AllowSdp(_) | Self::AllowFlashloader)
+    }
+}
+
+/// Pure entry gate for a firmware install. `sdp_state` is the lock state
+/// of the single SDP device (`None` when there is none, or it was not
+/// read — treated as unknown, never as unlocked).
+pub fn flash_entry_decision(
+    official: bool,
+    sdp_state: Option<UnlockState>,
+    counts: FlashDeviceCounts,
+    session_verified_unlocked: bool,
+) -> FlashEntryDecision {
+    if counts.sdp > 1 || counts.flashloader > 1 || (counts.sdp >= 1 && counts.flashloader >= 1) {
+        return FlashEntryDecision::RefuseMultipleDevices;
+    }
+    if counts.flashloader == 1 {
+        return if official || session_verified_unlocked {
+            FlashEntryDecision::AllowFlashloader
+        } else {
+            FlashEntryDecision::RefuseUnverifiedFlashloader
+        };
+    }
+    if counts.sdp == 1 {
+        let state = sdp_state.unwrap_or(UnlockState::Unknown);
+        return match state {
+            UnlockState::Unlocked => FlashEntryDecision::AllowSdp(state),
+            UnlockState::Locked if official => FlashEntryDecision::AllowSdp(state),
+            UnlockState::Unknown if official => FlashEntryDecision::AllowSdp(state),
+            UnlockState::Locked => FlashEntryDecision::RefuseLocked,
+            UnlockState::Unknown => FlashEntryDecision::RefuseUnknownLockState,
+        };
+    }
+    FlashEntryDecision::RefuseNoDevice
+}

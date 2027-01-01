@@ -835,8 +835,9 @@ static void usb_cdc_clear_host_state(void) {
 #endif
     g_usb_cfg = 0u;
     g_usb_dtr = 0u;
-    if (usb_has_xusb(g_controller_profile))
-        bt_set_rumble(0u, 0u);
+    g_hid_cfg_cmd_pending = 0u;
+    g_hid_cfg_set_len = 0u;
+    bt_set_rumble(0u, 0u);
     g_cdc_tx_head = 0u;
     g_cdc_tx_tail = 0u;
     g_cdc_tx_zlp = 0u;
@@ -850,7 +851,7 @@ static void usb_cdc_poll(void) {
         USB_EPSETUPSR = USB_EPSETUPSR;
         USB_EPCOMPLETE = USB_EPCOMPLETE;
         USB_EPFLUSH = 0xFFFFFFFFu;
-        while (USB_EPFLUSH) {
+        for (uint32_t t = 0u; t < 200000u && USB_EPFLUSH; ++t) {
         }
         usb_cdc_clear_host_state();
     }
@@ -881,9 +882,12 @@ static void usb_cdc_poll(void) {
                              USB_OCRAM->ctrl_rx, n);
                 wired_bad++;
             }
-            for (unsigned i = 0u; i + off < n && i < 64u; ++i)
-                g_hid_cfg_cmd[i] = USB_OCRAM->ctrl_rx[i + off];
-            g_hid_cfg_cmd_pending = 1u;
+            if (n - off == 64u && !(USB_OCRAM->dtd[0].token & 0x7fff0068u)) {
+                for (unsigned i = 0u; i < 64u; ++i)
+                    g_hid_cfg_cmd[i] = USB_OCRAM->ctrl_rx[i + off];
+                g_hid_cfg_cmd_pending = 1u;
+            } else
+                wired_bad++;
             usb_ep0_ack();
         } else if ((comp & 1) && wired_set_len) {
             unsigned token = USB_OCRAM->dtd[0].token;

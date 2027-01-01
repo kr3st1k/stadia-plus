@@ -94,6 +94,9 @@ static void ble_pair_fail(uint8_t reason);
 #include "ble_sc.h"
 #endif
 static void ble_link_reset(const uint8_t own[6]) {
+    g_ble_cfg_rx_len = 0;
+    g_ble_cfg_pending = 0;
+    g_ble_cfg_cccd = 0;
     profile_bt_rumble_reset();
 #if STADIA_BLE_SC
     ble_sc_abort();

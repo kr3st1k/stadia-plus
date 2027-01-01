@@ -147,6 +147,14 @@ export function flashBatteryCheck(percent) {
   return percent >= MIN_FLASH_BATTERY_PERCENT ? "ok" : "low";
 }
 
+// Writing a custom image from the flashloader stage requires the SDP
+// stage to have recorded an unlocked controller earlier in this session;
+// an official image may enter the flashloader stage directly.
+export function flashloaderEntryAllowed(image, sdpUnlockedRecorded) {
+  if (!image) return false;
+  return image.official === true || sdpUnlockedRecorded === true;
+}
+
 export const SDP_ID = { vendorId: 0x1fc9, productId: 0x0135 };
 export const FLASHLOADER_ID = { vendorId: 0x15a2, productId: 0x0073 };
 
@@ -599,17 +607,25 @@ export async function validateImage(bytes, filename) {
   }
   const resetHandler = u32le(bytes, 4);
   let partition, offset, slot;
-  if (resetHandler >= 0x60040000 && resetHandler <= 0x60800000) {
+  if (resetHandler >= 0x60040000 && resetHandler < 0x60800000) {
     partition = "Application A";
     offset = 0x60040000;
     slot = 1;
-  } else if (resetHandler >= 0x60840000 && resetHandler <= 0x61000000) {
+  } else if (resetHandler >= 0x60840000 && resetHandler < 0x61000000) {
     partition = "Application B";
     offset = 0x60840000;
     slot = 2;
   } else
     throw new Error(
       `cannot determine target partition for reset handler 0x${resetHandler.toString(16)}`,
+    );
+  if (
+    (resetHandler & 1) === 0 ||
+    (resetHandler & ~1) < offset ||
+    (resetHandler & ~1) >= offset + bytes.length
+  )
+    throw new Error(
+      `reset handler 0x${resetHandler.toString(16)} is outside the image`,
     );
   const known =
     sha256 === OFFICIAL_IMAGE_SHA256[0]
@@ -646,20 +662,38 @@ function macroCrc32(data) {
 }
 
 export function macroSlotValid(slot) {
-  if (!slot || slot.steps.length > MACRO_MAX_STEPS) return false;
+  if (
+    !slot ||
+    typeof slot !== "object" ||
+    typeof slot.enabled !== "boolean" ||
+    !Array.isArray(slot.steps) ||
+    slot.steps.length > MACRO_MAX_STEPS
+  )
+    return false;
   const maskOk = (mask) =>
-    (mask & ~((1 << 17) - 1)) === 0 && (mask & MACRO_FORBIDDEN_BITS) === 0;
+    Number.isInteger(mask) &&
+    mask >= 0 &&
+    mask < 1 << 17 &&
+    (mask & MACRO_FORBIDDEN_BITS) === 0;
   if (!maskOk(slot.trigger) || (slot.steps.length && !slot.trigger))
     return false;
   let total = 0;
   for (const step of slot.steps) {
+    if (!step || typeof step !== "object") return false;
     if (
       !maskOk(step.buttons) ||
-      [step.lx, step.ly, step.rx, step.ry].some((v) => v < -100 || v > 100) ||
+      [step.lx, step.ly, step.rx, step.ry].some(
+        (v) => !Number.isInteger(v) || v < -100 || v > 100,
+      ) ||
+      !Number.isInteger(step.lt) ||
+      step.lt < 0 ||
       step.lt > 100 ||
+      !Number.isInteger(step.rt) ||
+      step.rt < 0 ||
       step.rt > 100 ||
-      !step.durationMs ||
-      step.durationMs % 10 ||
+      !Number.isInteger(step.durationMs) ||
+      step.durationMs % 10 !== 0 ||
+      step.durationMs < 10 ||
       step.durationMs > 2550
     )
       return false;

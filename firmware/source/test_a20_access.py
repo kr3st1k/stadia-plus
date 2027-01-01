@@ -12,6 +12,8 @@ def case(op, next_op):
     start = src.index(f"    case 0x{op}u:")
     return src[start:src.index(f"    case 0x{next_op}u:", start)]
 
+gate_start = src.index("#if STADIA_A20\n    if (g_hid_cfg_from_ble && !a20_cfg_ble_paired() &&")
+gate = src[gate_start:src.index("    switch (op) {", gate_start)]
 cases = case("21", "22") + case("22", "23") + case("24", "25")
 start = src.index("    case 0x25u:")
 cases += src[start:src.index("\n#endif", start)]
@@ -55,7 +57,8 @@ static int nvm_save_a20_user(void){commits++;return 0;}
 static int nvm_save_calibration(void){cal_saves++;return 0;}
 static void command(uint8_t op,uint8_t n,uint8_t x,uint8_t y) {
     uint8_t c[64]={0}, r[59]={0}; c[3]=x;c[4]=y; result=0xee; (void)r;
-    switch(op) {
+''' + gate + r'''    switch(op) {
+    case 0x03: case 0x04: case 0x06: case 0x0A: case 0x70: result=0; break;
 ''' + cases + r'''
     default: assert(0);
     }
@@ -63,6 +66,11 @@ static void command(uint8_t op,uint8_t n,uint8_t x,uint8_t y) {
 int main(void) {
     g_hid_cfg_from_ble=1; g_ble.connected=1;
     command(0x21,0,0,0); assert(result==0); /* unpaired read */
+    command(0x03,1,0,0); assert(result==7); /* unpaired profile switch */
+    command(0x04,2,1,0); assert(result==7);
+    command(0x06,0,0,0); assert(result==7); /* unpaired reset defaults */
+    command(0x0A,0,0,0); assert(result==7); /* unpaired enter SDP */
+    command(0x70,0,0,0); assert(result==7); /* unpaired diagnostics */
     command(0x22,2,1,10); assert(result==7 && g_a20_tuning[1]==0);
     command(0x24,0,0,0); assert(result==7 && !g_a20_cal_request);
     command(0x25,1,0,0); assert(result==7 && !calls);
@@ -84,6 +92,10 @@ int main(void) {
     command(0x25,1,1,0); assert(result==0 && calls==1 && g_rumble_wdog==3000);
     g_ble.connected=0; command(0x22,2,1,11); assert(result==7);
     g_hid_cfg_from_ble=0; command(0x22,2,1,11); assert(result==0); /* USB */
+    command(0x03,1,0,0); assert(result==0);
+    command(0x06,0,0,0); assert(result==0);
+    command(0x0A,0,0,0); assert(result==0);
+    command(0x70,0,0,0); assert(result==0); /* USB diagnostics */
     /* Host log: reading is open, clearing takes the paired-BLE gate. */
     { const uint8_t pkt[]={0x10,1,2}; host_log_add(0,0,2,pkt,3); }
     g_hid_cfg_from_ble=1; g_ble.connected=1; g_ble.encrypted=0;

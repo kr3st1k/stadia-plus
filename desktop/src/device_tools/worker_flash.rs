@@ -147,9 +147,7 @@ impl Worker {
             );
             return;
         };
-        let (image, bytes) = match crate::tools_data::validate_flash_image(&path)
-            .and_then(|image| std::fs::read(&path).map(|bytes| (image, bytes)))
-        {
+        let (image, bytes) = match crate::tools_data::read_flash_image(&path) {
             Ok(pair) => pair,
             Err(err) => {
                 let message = err.to_string();
@@ -331,6 +329,24 @@ impl Worker {
     }
 
     pub(super) fn enter_usb_update_mode(&mut self) -> Result<(), String> {
+        // Same charge gate as flashing, judged while telemetry is still
+        // readable; an unknown reading goes through and the firmware's
+        // low-battery status is the backstop.
+        if let Some(session) = &mut self.session {
+            if session.transport.label() == "USB" {
+                let _ = session.poll();
+                let percent = session
+                    .telemetry
+                    .and_then(|telemetry| telemetry.percent)
+                    .or(session.battery_percent);
+                if let FlashBatteryVerdict::Low(percent) = flash_battery_check(percent) {
+                    return Err(tf(
+                        "Battery {}% is below {}%: charge the controller before flashing",
+                        &[&percent, &MIN_FLASH_BATTERY_PERCENT],
+                    ));
+                }
+            }
+        }
         let Some(Transport::Usb(controller)) =
             self.session.as_ref().map(|session| &session.transport)
         else {

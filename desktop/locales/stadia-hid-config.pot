@@ -1054,13 +1054,14 @@ msgstr ""
 msgid "Detecting the flash chip…"
 msgstr ""
 
-msgid "Writing the bootloader region…"
-msgstr ""
 
 msgid "Erased {} of {} bytes"
 msgstr ""
 
 msgid "Wrote {} of {} bytes"
+msgstr ""
+
+msgid "Verified {} of {} bytes"
 msgstr ""
 
 msgid "Restarting the controller…"
@@ -1806,4 +1807,10 @@ msgid "Version {}"
 msgstr ""
 
 msgid "Authors"
+msgstr ""
+
+msgid "A flashloader is already running, but the controller lock state was not verified in this session. Power the controller off fully, re-enter update mode, and install again"
+msgstr ""
+
+msgid "Battery too low for update mode: charge the controller, then try again"
 msgstr ""

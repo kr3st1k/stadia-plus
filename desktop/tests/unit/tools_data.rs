@@ -113,3 +113,43 @@ fn flash_image_validation_detects_partition_and_corruption() {
     assert!(validate_flash_image(&path).is_err());
     let _ = std::fs::remove_file(path);
 }
+
+#[test]
+fn flash_image_reset_handler_must_be_thumb_inside_the_image() {
+    let _guard = crate::i18n::test_language_guard();
+    let stock = include_bytes!("../../../firmware/base/bruce_pvt_a_prod_signed.bin");
+    let with_reset = |reset_handler: u32| {
+        let mut bytes = stock.to_vec();
+        bytes[4..8].copy_from_slice(&reset_handler.to_le_bytes());
+        image_from_bytes(&bytes, String::new())
+    };
+    let end_a = 0x6004_0000 + IMAGE_SIZE as u32;
+    let end_b = 0x6084_0000 + IMAGE_SIZE as u32;
+    for (reset_handler, partition, offset, slot) in [
+        (0x6004_0001, "Application A", 0x6004_0000, 1),
+        (end_a - 1, "Application A", 0x6004_0000, 1),
+        (0x6084_0001, "Application B", 0x6084_0000, 2),
+        (end_b - 1, "Application B", 0x6084_0000, 2),
+    ] {
+        let image = with_reset(reset_handler).unwrap();
+        assert_eq!(
+            (image.partition, image.offset, image.slot),
+            (partition, offset, slot),
+            "reset handler {reset_handler:#x}"
+        );
+    }
+    for reset_handler in [
+        0x6004_0000, // not Thumb
+        0x6004_0500, // inside the image but not Thumb
+        end_a + 1,   // exclusive image end
+        0x6080_0001, // old inclusive partition bound
+        0x6084_0000, // not Thumb
+        end_b + 1,   // exclusive image end
+        0x6100_0001, // old inclusive partition bound
+    ] {
+        assert!(
+            with_reset(reset_handler).is_err(),
+            "reset handler {reset_handler:#x}"
+        );
+    }
+}

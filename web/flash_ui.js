@@ -4,12 +4,13 @@ import {
   validateImage,
   MIN_FLASH_BATTERY_PERCENT,
   flashBatteryCheck,
-} from "./protocol.js?v=20270101a";
+  flashloaderEntryAllowed,
+} from "./protocol.js?v=20270101c";
 import {
   WebHidTransport,
   loadFlashloader,
   Flashloader,
-} from "./flasher.js?v=20270101a";
+} from "./flasher.js?v=20270101c";
 
 const FLASHLOADER_FILES = [
   ["flashloader", "restricted_ivt_flashloader.bin", 100672],
@@ -149,6 +150,7 @@ export function createFlashUi(ctx) {
   async function acceptImage(file) {
     state.image = null;
     state.imageBytes = null;
+    state.sdpUnlockedRecorded = false;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const image = await validateImage(bytes, file.name);
@@ -233,13 +235,19 @@ export function createFlashUi(ctx) {
   function refreshFlash() {
     renderUnlock();
     const missing = flashMissing();
+    const entryAllowed = flashloaderEntryAllowed(
+      state.image,
+      state.sdpUnlockedRecorded,
+    );
     $("flash-missing").textContent = missing.length
       ? `${t("flashMissingPrefix")} ${missing.join(", ")}`
-      : t("flashReady");
+      : entryAllowed
+        ? t("flashReady")
+        : t("flashNeedsSdpUnlock");
     const ready = flashReady();
     $("stage-update-btn").disabled = !(ready && state.device);
     $("stage-sdp-btn").disabled = !ready;
-    $("stage-flashloader-btn").disabled = !ready;
+    $("stage-flashloader-btn").disabled = !(ready && entryAllowed);
     const order = ["update", "sdp", "flashloader", "write"];
     document.querySelectorAll("#flash-stages li").forEach((li) => {
       const i = order.indexOf(li.dataset.stage),
@@ -304,16 +312,18 @@ export function createFlashUi(ctx) {
       case "detecting-flash":
         $("flash-phase").textContent = t("phaseDetecting");
         break;
-      case "writing-bootloader":
-        $("flash-phase").textContent = t("phaseBootloader");
-        break;
       case "erasing":
-      case "writing": {
+      case "writing":
+      case "verifying": {
         const pct = Math.round((p.done / p.total) * 100);
         bar.style.width = `${pct}%`;
         $("flash-percent").textContent = `${pct}%`;
         $("flash-phase").textContent = t(
-          p.stage === "erasing" ? "phaseErasing" : "phaseWriting",
+          p.stage === "erasing"
+            ? "phaseErasing"
+            : p.stage === "verifying"
+              ? "phaseVerifying"
+              : "phaseWriting",
         );
         $("flash-bytes").textContent =
           `${fmtBytes(p.done)} / ${fmtSize(p.total)}`;
@@ -359,6 +369,7 @@ export function createFlashUi(ctx) {
         return;
       }
       const unlockStatus = setUnlockStatus(device.productName);
+      state.sdpUnlockedRecorded = unlockStatus === "unlocked";
       log(
         `flashing mode: ${device.productName || "(unnamed)"} — ${unlockStatus}`,
       );
@@ -373,6 +384,7 @@ export function createFlashUi(ctx) {
       setFlashStatus(t("flashLoaderRunning"));
     } catch (e) {
       state.flashError = true;
+      state.sdpUnlockedRecorded = false;
       log(`flashloader load failed: ${e.message}`);
       setFlashStatus(e.message);
       endFlash();
@@ -385,6 +397,15 @@ export function createFlashUi(ctx) {
   };
   $("stage-flashloader-btn").onclick = async () => {
     if (!flashReady()) return;
+    if (
+      !flashloaderEntryAllowed(state.image, state.sdpUnlockedRecorded)
+    ) {
+      toast(t("flashNeedsSdpUnlock"));
+      log("flash blocked: SDP unlock not recorded this session", "warn");
+      setFlashStatus(t("flashNeedsSdpUnlock"));
+      refreshFlash();
+      return;
+    }
     state.flashBusy = true;
     if (!state.flashing) await beginFlash();
     let transport = null,

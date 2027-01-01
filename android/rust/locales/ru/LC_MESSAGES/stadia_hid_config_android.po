@@ -928,14 +928,15 @@ msgstr "Определение процессора…"
 msgid "Detecting the flash chip…"
 msgstr "Определение флеш-памяти…"
 
-msgid "Writing the bootloader region…"
-msgstr "Запись области загрузчика…"
 
 msgid "Erased {} of {} bytes"
 msgstr "Стёрто {} из {} байт"
 
 msgid "Wrote {} of {} bytes"
 msgstr "Записано {} из {} байт"
+
+msgid "Verified {} of {} bytes"
+msgstr "Проверено {} из {} байт"
 
 msgid "Restarting the controller…"
 msgstr "Перезапуск контроллера…"
@@ -1302,6 +1303,12 @@ msgstr "Запрошена перезагрузка"
 
 msgid "Connect one controller in update mode at a time"
 msgstr "Подключите только один контроллер в режиме обновления"
+
+msgid "A flashloader is already running, but the controller lock state was not verified in this session. Power the controller off fully, re-enter update mode, and install again"
+msgstr "Flashloader уже запущен, но состояние блокировки контроллера не проверялось в этой сессии. Полностью выключите контроллер, снова войдите в режим обновления и повторите установку"
+
+msgid "Battery too low for update mode: charge the controller, then try again"
+msgstr "Слишком низкий заряд для режима обновления: зарядите контроллер и попробуйте снова"
 
 msgid "Unplug the controller, turn it off, then reconnect without holding any buttons"
 msgstr "Отключите кабель, выключите контроллер и подключите снова, не удерживая кнопки"
