@@ -178,3 +178,36 @@ static uint32_t button_debounce(button_debounce_t *s, uint32_t raw) {
     s->candidate = raw ^ s->stable;
     return s->stable;
 }
+
+/* LED driver I2C retry backoff: a failing bus is retried after 20 ms,
+ * doubling to a ~1 s cap, instead of on every render. Success resets the
+ * backoff; a forced render bypasses the wait (explicit UX must not lag
+ * behind a fault the user may have just cleared). */
+#define LED_RETRY_BASE_US 20000u
+#define LED_RETRY_MAX_US 1000000u
+typedef struct {
+    uint8_t failures;
+    uint32_t wait_us;
+} led_retry_t;
+
+static uint32_t led_retry_delay_us(uint8_t failures) {
+    uint32_t delay = LED_RETRY_BASE_US;
+    for (uint8_t i = 1u; i < failures && delay < LED_RETRY_MAX_US; ++i)
+        delay *= 2u;
+    return delay > LED_RETRY_MAX_US ? LED_RETRY_MAX_US : delay;
+}
+
+static void led_retry_failed(led_retry_t *s) {
+    if (s->failures < 255u)
+        s->failures++;
+    s->wait_us = led_retry_delay_us(s->failures);
+}
+
+static void led_retry_succeeded(led_retry_t *s) {
+    s->failures = 0u;
+    s->wait_us = 0u;
+}
+
+static int led_retry_waiting(const led_retry_t *s, uint32_t elapsed_us, int force) {
+    return !force && s->failures != 0u && elapsed_us < s->wait_us;
+}

@@ -47,6 +47,7 @@ static void ble_put16(uint8_t *p,uint16_t n){p[0]=(uint8_t)n;p[1]=(uint8_t)(n>>8
 static uint16_t ble_u16(const uint8_t *p){return (uint16_t)(p[0]|((uint16_t)p[1]<<8));}
 static void ble_sc_abort(void){}
 static void profile_bt_rumble_reset(void){}
+static uint8_t g_ble_cfg_rx_len,g_ble_cfg_pending,g_ble_cfg_cccd;
 static void ble_sc_bond(void){}
 static void sc_wipe(void *p,unsigned n){memset(p,0,n);}
 static void ble_command(uint16_t op,const uint8_t *p,unsigned n){(void)op;(void)p;(void)n;}
@@ -55,7 +56,9 @@ static void ble_send(unsigned ch,const uint8_t *p,unsigned n){(void)ch;(void)p;(
 int main(void) {
     uint8_t own[6]={0}, nonce[8]={0};
     g_ble_bonds[0].valid=1;g_ble_bonds[0].sc=1;g_ble_bonds[0].peer[0]=9;
-    ble_link_reset(own);g_ble.connected=1;g_ble.peer[0]=1;
+    g_ble_cfg_rx_len=32;g_ble_cfg_pending=1;g_ble_cfg_cccd=1;
+    ble_link_reset(own);assert(!g_ble_cfg_rx_len && !g_ble_cfg_pending && !g_ble_cfg_cccd);
+    g_ble.connected=1;g_ble.peer[0]=1;
     ble_ltk_request(nonce,0);assert(g_ble.cfg_retained_bond==1);
     assert(!a20_cfg_ble_paired());
     g_ble.encrypted=1;g_ble.peer[0]=9;assert(!a20_cfg_ble_paired());

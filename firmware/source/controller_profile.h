@@ -67,6 +67,8 @@ static uint8_t g_options = STADIA_OPT_BATTERY_ALERT;
  * changes are refused or silenced (config status 8 for writes). Reads
  * stay open; the lock chord on the pad is the way back out. */
 #define HID_CFG_STATUS_LOCKED 8u
+/* Serial-download entry refused on a known low battery with no VBUS. */
+#define HID_CFG_STATUS_LOW_BATTERY 9u
 static int tournament_locked(void) {
     return (g_options & STADIA_OPT_TOURNAMENT_LOCK) != 0u;
 }
