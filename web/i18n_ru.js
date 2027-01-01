@@ -150,7 +150,7 @@ export const ru = {
     phaseErasing: "Стирание",
     phaseWriting: "Запись",
     phaseDetecting: "Определение железа",
-    phaseBootloader: "Запись области загрузчика",
+    phaseVerifying: "Проверка",
     phaseRestarting: "Перезапуск",
     flashDone:
       "Готово. Контроллер перезапустился — подключите его заново в обзоре",

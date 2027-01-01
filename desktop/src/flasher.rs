@@ -13,7 +13,7 @@ use stadia_core::fuse_checks::{
 
 pub use stadia_core::flasher::{
     load_flashloader, Flashloader, FlashloaderBundle, FlashloaderFiles, FlashloaderSlot, Progress,
-    Transport,
+    Transport, IMAGE_SIZE,
 };
 
 /// One HID enumeration, for the UI mode key and the FIELD_RETURN unlock

@@ -1054,13 +1054,14 @@ msgstr ""
 msgid "Detecting the flash chip…"
 msgstr ""
 
-msgid "Writing the bootloader region…"
-msgstr ""
 
 msgid "Erased {} of {} bytes"
 msgstr ""
 
 msgid "Wrote {} of {} bytes"
+msgstr ""
+
+msgid "Verified {} of {} bytes"
 msgstr ""
 
 msgid "Restarting the controller…"

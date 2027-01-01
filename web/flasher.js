@@ -209,10 +209,9 @@ export class Flashloader {
     if (!report) throw new Error("flashloader: timed out waiting for a report");
     if (report.length < 4) throw new Error("flashloader: short report");
     const size = report[2] | (report[3] << 8);
-    return {
-      id: report[0],
-      payload: report.slice(4, Math.min(4 + size, report.length)),
-    };
+    if (report.length < 4 + size)
+      throw new Error("flashloader: truncated report");
+    return { id: report[0], payload: report.slice(4, 4 + size) };
   }
 
   static handleResponse(response) {
@@ -220,8 +219,12 @@ export class Flashloader {
     const tag = response[0],
       flags = response[1],
       count = response[3];
+    if (tag !== 0xa0 && tag !== 0xa3)
+      throw new Error(`flashloader: unexpected response tag 0x${tag.toString(16)}`);
+    if (count === 0 || response.length < 4 + count * 4)
+      throw new Error("flashloader: response without status");
     const params = [];
-    for (let i = 0; i < count && 8 + i * 4 <= response.length; i++) {
+    for (let i = 0; i < count; i++) {
       params.push(
         new DataView(
           response.buffer,
@@ -229,7 +232,7 @@ export class Flashloader {
         ).getUint32(0, true),
       );
     }
-    const status = params[0] || 0;
+    const status = params[0];
     if (tag === 0xa0 && status !== 0) {
       throw new Error(
         `command 0x${(params[1] || 0).toString(16)} failed with status 0x${status.toString(16)}`,
@@ -240,7 +243,7 @@ export class Flashloader {
     return (flags & 1) !== 0;
   }
 
-  async receiveResponse(timeoutMs) {
+  async receiveResponse(timeoutMs, cap = Infinity) {
     const chunks = [];
     let total = 0;
     for (;;) {
@@ -248,6 +251,8 @@ export class Flashloader {
       if (id === 3) {
         if (!Flashloader.handleResponse(payload)) break;
       } else if (id === 4) {
+        if (total + payload.length > cap)
+          throw new Error("flashloader: read returned more than requested");
         chunks.push(payload);
         total += payload.length;
       } else {
@@ -294,7 +299,27 @@ export class Flashloader {
 
   async readMemory(address, size) {
     await this.sendCommand(0x03, 0, [address, size, 0]);
-    return this.receiveResponse();
+    const data = await this.receiveResponse(undefined, size);
+    if (data.length !== size)
+      throw new Error(
+        `flashloader: short read at 0x${address.toString(16)}: ${data.length} of ${size} bytes`,
+      );
+    return data;
+  }
+
+  async verifyMemory(address, image, progress) {
+    let done = 0;
+    while (done < image.length) {
+      const chunk = image.subarray(done, done + 0x4000);
+      const read = await this.readMemory(address + done, chunk.length);
+      if (read.some((b, i) => b !== chunk[i]))
+        throw new Error(
+          "firmware readback does not match the image; flash again before restarting",
+        );
+      done += chunk.length;
+      if (done === chunk.length || done >= image.length || done % (256 * 1024) < 0x4000)
+        progress({ stage: "verifying", done, total: image.length });
+    }
   }
 
   async writeMemory(address, data, progress) {
@@ -353,15 +378,18 @@ export class Flashloader {
     if (this.fcbW25q128jw?.length && this.fcbW25q128jw.length !== 512) {
       throw new Error("FCB W25Q128JW file must be exactly 512 bytes");
     }
-    if (image.length < 0x500) throw new Error("firmware image is too short");
+    if (image.length !== 1050984)
+      throw new Error(
+        `firmware image must be exactly 1050984 bytes, got ${image.length}`,
+      );
     const word = (o) =>
       new DataView(image.buffer, image.byteOffset + o).getUint32(0, true);
-    const bootable =
+    if (
       new DataView(image.buffer, image.byteOffset).getUint32(0, false) ===
-      0xd1002041;
-    const info = 0x400 + (bootable ? 0x1000 : 0);
-    if (image.length < info + 0x100)
-      throw new Error("firmware image is too short");
+      0xd1002041
+    )
+      throw new Error("bootloader images are not supported");
+    const info = 0x400;
     if (
       word(info) !== 0x747315a2 ||
       word(info + 0xfc) !== 0x4786cd88 ||
@@ -369,19 +397,27 @@ export class Flashloader {
     ) {
       throw new Error("invalid build info block");
     }
-    const resetHandler = word(4 + (bootable ? 0x1000 : 0));
+    const resetHandler = word(4);
     let partition, offset, slot;
-    if (resetHandler >= 0x60040000 && resetHandler <= 0x60800000) {
+    if (resetHandler >= 0x60040000 && resetHandler < 0x60800000) {
       partition = "Application A";
       offset = 0x60040000;
       slot = 1;
-    } else if (resetHandler >= 0x60840000 && resetHandler <= 0x61000000) {
+    } else if (resetHandler >= 0x60840000 && resetHandler < 0x61000000) {
       partition = "Application B";
       offset = 0x60840000;
       slot = 2;
     } else
       throw new Error(
         `cannot determine partition for reset handler 0x${resetHandler.toString(16)}`,
+      );
+    if (
+      (resetHandler & 1) === 0 ||
+      (resetHandler & ~1) < offset ||
+      (resetHandler & ~1) >= offset + image.length
+    )
+      throw new Error(
+        `reset handler 0x${resetHandler.toString(16)} is outside the image`,
       );
     progress({ stage: "target", partition, offset, bytes: image.length });
 
@@ -415,14 +451,9 @@ export class Flashloader {
     await this.set32(0x400f8034, 0);
     await this.set32(0x400f8038, 0);
 
-    if (bootable) {
-      progress({ stage: "writing-bootloader" });
-      await this.eraseRegion(0x60001000, 0x1000, progress);
-      await this.writeMemory(0x60001000, image.subarray(0, 0x1000), progress);
-    }
-
     await this.eraseRegion(offset, image.length, progress);
     await this.writeMemory(offset, image, progress);
+    await this.verifyMemory(offset, image, progress);
     await this.set32(0x400f8038, slot);
     progress({ stage: "restarting" });
     await this.reset();

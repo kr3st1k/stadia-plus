@@ -4,12 +4,12 @@ import {
   validateImage,
   MIN_FLASH_BATTERY_PERCENT,
   flashBatteryCheck,
-} from "./protocol.js?v=20270101a";
+} from "./protocol.js?v=20270101b";
 import {
   WebHidTransport,
   loadFlashloader,
   Flashloader,
-} from "./flasher.js?v=20270101a";
+} from "./flasher.js?v=20270101b";
 
 const FLASHLOADER_FILES = [
   ["flashloader", "restricted_ivt_flashloader.bin", 100672],
@@ -304,16 +304,18 @@ export function createFlashUi(ctx) {
       case "detecting-flash":
         $("flash-phase").textContent = t("phaseDetecting");
         break;
-      case "writing-bootloader":
-        $("flash-phase").textContent = t("phaseBootloader");
-        break;
       case "erasing":
-      case "writing": {
+      case "writing":
+      case "verifying": {
         const pct = Math.round((p.done / p.total) * 100);
         bar.style.width = `${pct}%`;
         $("flash-percent").textContent = `${pct}%`;
         $("flash-phase").textContent = t(
-          p.stage === "erasing" ? "phaseErasing" : "phaseWriting",
+          p.stage === "erasing"
+            ? "phaseErasing"
+            : p.stage === "verifying"
+              ? "phaseVerifying"
+              : "phaseWriting",
         );
         $("flash-bytes").textContent =
           `${fmtBytes(p.done)} / ${fmtSize(p.total)}`;

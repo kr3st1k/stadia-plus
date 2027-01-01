@@ -1051,14 +1051,15 @@ msgstr "正在检测处理器…"
 msgid "Detecting the flash chip…"
 msgstr "正在检测闪存芯片…"
 
-msgid "Writing the bootloader region…"
-msgstr "正在写入引导程序区域…"
 
 msgid "Erased {} of {} bytes"
 msgstr "已擦除 {} / {} 字节"
 
 msgid "Wrote {} of {} bytes"
 msgstr "已写入 {} / {} 字节"
+
+msgid "Verified {} of {} bytes"
+msgstr "已校验 {} / {} 字节"
 
 msgid "Restarting the controller…"
 msgstr "正在重启手柄…"

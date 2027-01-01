@@ -66,6 +66,19 @@ impl FakeTransport {
         self.replies.push_back(r);
     }
 
+    fn reply_data(&mut self, data: &[u8]) {
+        let mut r = vec![3, 0, 12, 0, 0xA3, 1, 0, 2];
+        r.extend_from_slice(&0u32.to_le_bytes());
+        r.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        self.replies.push_back(r);
+        for chunk in data.chunks(512) {
+            let mut d = vec![4, 0, (chunk.len() & 0xFF) as u8, (chunk.len() >> 8) as u8];
+            d.extend_from_slice(chunk);
+            self.replies.push_back(d);
+        }
+        self.reply_generic(0, 0x03);
+    }
+
     fn reply_read(&mut self, word: u32) {
         let mut r = vec![3, 0, 12, 0, 0xA3, 1, 0, 2];
         r.extend_from_slice(&0u32.to_le_bytes());
@@ -106,40 +119,48 @@ fn load_flashloader_sends_sdp_write_and_jump() {
     assert_eq!(&t.sent[3][0..3], &[1, 0x0B, 0x0B]);
 }
 
+fn queue_flash_prefix(t: &mut FakeTransport) {
+    t.reply_read(0x6C_0001);
+    t.reply_generic(0, 0x04);
+    t.reply_generic(0, 0x04);
+    t.reply_generic(0, 0x11);
+    t.reply_read(0);
+    t.reply_generic(0, 0x05);
+    t.reply_read(0);
+    t.reply_generic(0, 0x05);
+    for _ in 0..5 {
+        t.reply_generic(0, 0x05);
+    }
+    t.reply_read(0x17EF);
+    t.reply_generic(0, 0x04);
+    t.reply_generic(0, 0x04);
+    t.reply_generic(0, 0x11);
+    for _ in 0..3 {
+        t.reply_generic(0, 0x05);
+    }
+}
+
 #[test]
 fn flashloader_handles_w25q128jw_flash_sequence() {
     let mut t = FakeTransport {
         sent: Vec::new(),
         replies: VecDeque::new(),
     };
-    t.reply_read(0x6C_0001); // MCU
-    t.reply_generic(0, 0x04); // write FCB_VENDOR_ID init
-    t.reply_generic(0, 0x04); // write FCB_VENDOR_ID done
-    t.reply_generic(0, 0x11); // configure_memory
-    t.reply_read(0); // read 0x402A_8080
-    t.reply_generic(0, 0x05); // set32
-    t.reply_read(0); // read 0x402A_8014
-    t.reply_generic(0, 0x05); // set32
-    for _ in 0..5 {
-        t.reply_generic(0, 0x05); // flexspi ip setup
+    queue_flash_prefix(&mut t);
+    let mut valid = make_valid_image(0x6004_1235);
+    for (i, b) in valid.iter_mut().enumerate().skip(0x500) {
+        *b = (i % 251) as u8;
     }
-    t.reply_read(0x17EF); // W25Q128JW
-    t.reply_generic(0, 0x04); // write FCB_W25Q128JW init
-    t.reply_generic(0, 0x04); // write FCB_W25Q128JW done
-    t.reply_generic(0, 0x11); // configure_memory
-    for _ in 0..3 {
-        t.reply_generic(0, 0x05); // clear boot regs
+    for _ in 0..IMAGE_SIZE.div_ceil(0x4000) {
+        t.reply_generic(0, 0x02);
     }
-    let mut valid = vec![0u8; 0x600];
-    valid[4..8].copy_from_slice(&0x6004_1234u32.to_le_bytes());
-    valid[0x400..0x404].copy_from_slice(&0x7473_15A2u32.to_le_bytes());
-    valid[0x408..0x40C].copy_from_slice(&0x100u32.to_le_bytes());
-    valid[0x4FC..0x500].copy_from_slice(&0x4786_CD88u32.to_le_bytes());
-    t.reply_generic(0, 0x02); // erase
-    t.reply_generic(0, 0x04); // write init
-    t.reply_generic(0, 0x04); // write done
-    t.reply_generic(0, 0x05); // set slot
-    t.reply_generic(0, 0x0B); // reset
+    t.reply_generic(0, 0x04);
+    t.reply_generic(0, 0x04);
+    for chunk in valid.chunks(0x4000) {
+        t.reply_data(chunk);
+    }
+    t.reply_generic(0, 0x05);
+    t.reply_generic(0, 0x0B);
 
     let fcb_vendor = [0u8; FCB_VENDOR_ID_SIZE];
     let fcb_w25q = [0u8; FCB_W25Q128JW_SIZE];
@@ -147,7 +168,58 @@ fn flashloader_handles_w25q128jw_flash_sequence() {
     Flashloader::new(&mut t)
         .flash(&valid, &fcb_vendor, &fcb_w25q, &mut |p| events.push(p))
         .expect("flash succeeds");
+    assert!(events.contains(&Progress::Verifying(IMAGE_SIZE as u32, IMAGE_SIZE as u32)));
     assert_eq!(events.last(), Some(&Progress::Restarting));
+}
+
+#[test]
+fn flashloader_readback_mismatch_stops_before_slot_and_reset() {
+    let mut t = FakeTransport {
+        sent: Vec::new(),
+        replies: VecDeque::new(),
+    };
+    queue_flash_prefix(&mut t);
+    let valid = make_valid_image(0x6004_1235);
+    for _ in 0..IMAGE_SIZE.div_ceil(0x4000) {
+        t.reply_generic(0, 0x02);
+    }
+    t.reply_generic(0, 0x04);
+    t.reply_generic(0, 0x04);
+    let mut bad = valid[..0x4000].to_vec();
+    bad[0x2000] ^= 0xFF;
+    t.reply_data(&bad);
+
+    let fcb_vendor = [0u8; FCB_VENDOR_ID_SIZE];
+    let fcb_w25q = [0u8; FCB_W25Q128JW_SIZE];
+    let err = Flashloader::new(&mut t)
+        .flash(&valid, &fcb_vendor, &fcb_w25q, &mut |_| {})
+        .expect_err("mismatch must fail");
+    assert!(err.contains("readback"), "{err}");
+    assert!(t.replies.is_empty());
+}
+
+#[test]
+fn flashloader_rejects_short_and_bootable_images_without_io() {
+    let fcb_vendor = [0u8; FCB_VENDOR_ID_SIZE];
+    let fcb_w25q = [0u8; FCB_W25Q128JW_SIZE];
+    for image in [
+        vec![0u8; 0x600],
+        {
+            let mut bootable = make_valid_image(0x6004_1235);
+            bootable[0..4].copy_from_slice(&0xD100_2041u32.to_be_bytes());
+            bootable
+        },
+        make_valid_image(0x6004_1234),
+    ] {
+        let mut t = FakeTransport {
+            sent: Vec::new(),
+            replies: VecDeque::new(),
+        };
+        assert!(Flashloader::new(&mut t)
+            .flash(&image, &fcb_vendor, &fcb_w25q, &mut |_| {})
+            .is_err());
+        assert!(t.sent.is_empty());
+    }
 }
 
 #[test]

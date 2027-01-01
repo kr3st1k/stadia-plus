@@ -297,6 +297,10 @@ fn image_from_bytes(bytes: &[u8], filename: String) -> io::Result<FlashImage> {
 }
 
 pub fn validate_flash_image(path: &Path) -> io::Result<FlashImage> {
+    read_flash_image(path).map(|(image, _)| image)
+}
+
+pub fn read_flash_image(path: &Path) -> io::Result<(FlashImage, Vec<u8>)> {
     let file = File::open(path)?;
     if !file.metadata()?.is_file() {
         return Err(io::Error::new(
@@ -311,7 +315,8 @@ pub fn validate_flash_image(path: &Path) -> io::Result<FlashImage> {
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
-    image_from_bytes(&bytes, filename)
+    let image = image_from_bytes(&bytes, filename)?;
+    Ok((image, bytes))
 }
 
 #[cfg(test)]

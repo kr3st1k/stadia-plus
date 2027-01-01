@@ -9,8 +9,8 @@ import {
   parseHostLogPage,
   formatHostLog,
   formatHostLogBytes,
-} from "./protocol.js?v=20270101a";
-import { intervalStats, maskIdentifier } from "./diagnostics.js?v=20270101a";
+} from "./protocol.js?v=20270101b";
+import { intervalStats, maskIdentifier } from "./diagnostics.js?v=20270101b";
 
 const GRID_BUTTONS = [
   ["A", 0],

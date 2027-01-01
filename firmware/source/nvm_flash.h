@@ -76,7 +76,16 @@ static int nvm_find_erase_seq(void) {
  * slots the boot LUT may have left empty.  Only call after confirming the
  * slots are empty; overwriting a live sequence would break XIP reads.  These
  * are the standard 1-pad NOR opcodes (SE4K 0x20, PP 0x02 + 24-bit address). */
-static void nvm_install_lut(void) {
+static int nvm_lut_slot_empty(uint32_t seq) {
+    for (uint32_t i = 0u; i < 4u; ++i)
+        if (FSPI_LUT(seq * 4u + i) != 0u)
+            return 0;
+    return 1;
+}
+
+static int nvm_install_lut(void) {
+    if (!nvm_lut_slot_empty(5u) || !nvm_lut_slot_empty(9u))
+        return -1;
     REG32(FSPI_BASE + 0x18u) = 0x5AF05AF0u; /* LUTKEY */
     REG32(FSPI_BASE + 0x1Cu) = 0x2u;        /* LUTCR unlock */
     FSPI_LUT(20u) = 0x0420u;                /* seq5: CMD 0x20 (SE4K) */
@@ -88,6 +97,7 @@ static void nvm_install_lut(void) {
     FSPI_LUT(38u) = 0x2004u;         /*       WRITE 4 bytes */
     FSPI_LUT(39u) = 0x0000u;         /*       STOP */
     REG32(FSPI_BASE + 0x1Cu) = 0x1u; /* LUTCR lock */
+    return 0;
 }
 
 /* Invalidate the D-cache for a byte range, matching the stock SCB->DCIMVAC

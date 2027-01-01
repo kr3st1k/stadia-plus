@@ -147,9 +147,7 @@ impl Worker {
             );
             return;
         };
-        let (image, bytes) = match crate::tools_data::validate_flash_image(&path)
-            .and_then(|image| std::fs::read(&path).map(|bytes| (image, bytes)))
-        {
+        let (image, bytes) = match crate::tools_data::read_flash_image(&path) {
             Ok(pair) => pair,
             Err(err) => {
                 let message = err.to_string();

@@ -928,14 +928,15 @@ msgstr "Определение процессора…"
 msgid "Detecting the flash chip…"
 msgstr "Определение флеш-памяти…"
 
-msgid "Writing the bootloader region…"
-msgstr "Запись области загрузчика…"
 
 msgid "Erased {} of {} bytes"
 msgstr "Стёрто {} из {} байт"
 
 msgid "Wrote {} of {} bytes"
 msgstr "Записано {} из {} байт"
+
+msgid "Verified {} of {} bytes"
+msgstr "Проверено {} из {} байт"
 
 msgid "Restarting the controller…"
 msgstr "Перезапуск контроллера…"

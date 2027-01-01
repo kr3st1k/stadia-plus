@@ -139,7 +139,7 @@ export const zh = {
     phaseErasing: "正在擦除",
     phaseWriting: "正在写入",
     phaseDetecting: "正在检测硬件",
-    phaseBootloader: "正在写入引导程序区域",
+    phaseVerifying: "正在校验",
     phaseRestarting: "正在重启",
     flashDone: "完成。手柄已重启 — 请在概览页重新连接",
     flashLoadingLoader: "正在加载 flashloader…",

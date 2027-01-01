@@ -12,7 +12,7 @@ import {
   exportRecord,
   importRecord,
   statusName,
-} from "./protocol.js?v=20270101a";
+} from "./protocol.js?v=20270101b";
 
 // Firmware remap order without Assistant (index 16): it is reserved for
 // controller gestures, so it is neither remappable nor an output target.

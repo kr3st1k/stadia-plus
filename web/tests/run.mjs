@@ -366,18 +366,35 @@ class Fake {
     const param = (i) =>
       new DataView(body.buffer, body.byteOffset + 4 + i * 4).getUint32(0, true);
     if (tag === 0x03) {
-      const value =
-        param(0) === 0x400d8260
-          ? 0x6c0001
-          : param(0) === 0x402a8100
-            ? this.flashId
-            : 0;
-      this.queue.push(response(0xa3, 1, [0, 4]));
-      const data = new Uint8Array(8);
-      data[0] = 4;
-      data[2] = 4;
-      new DataView(data.buffer).setUint32(4, value, true);
-      this.queue.push(data);
+      const address = param(0);
+      const size = param(1);
+      let bytes;
+      const written = this.writes.find(
+        ([addr, data]) => address >= addr && address + size <= addr + data.length,
+      );
+      if (written) {
+        bytes = written[1].slice(address - written[0], address - written[0] + size);
+        if (this.corruptReadback && address === 0x60040000) bytes[0x2000] ^= 0xff;
+      } else {
+        const value =
+          address === 0x400d8260
+            ? 0x6c0001
+            : address === 0x402a8100
+              ? this.flashId
+              : 0;
+        bytes = new Uint8Array(size);
+        if (size >= 4) new DataView(bytes.buffer).setUint32(0, value, true);
+      }
+      this.queue.push(response(0xa3, 1, [0, size]));
+      for (let off = 0; off < bytes.length; off += 512) {
+        const chunk = bytes.subarray(off, off + 512);
+        const data = new Uint8Array(4 + chunk.length);
+        data[0] = 4;
+        data[2] = chunk.length & 0xff;
+        data[3] = chunk.length >> 8;
+        data.set(chunk, 4);
+        this.queue.push(data);
+      }
       this.queue.push(response(0xa0, 0, [0, 0x03]));
     } else if (tag === 0x04) {
       this.pending = { address: param(0), size: param(1), data: [] };
@@ -394,7 +411,8 @@ class Fake {
   }
 }
 function sampleImage() {
-  const image = new Uint8Array(0x2000);
+  const image = new Uint8Array(IMAGE_SIZE);
+  for (let i = 0x500; i < image.length; i++) image[i] = i % 251;
   const view = new DataView(image.buffer);
   view.setUint32(4, 0x60040501, true);
   view.setUint32(0x400, 0x747315a2, true);
@@ -418,6 +436,7 @@ for (const flashId of [0x17ef, 0x17c8]) {
   assert.ok(
     steps.some((p) => p.stage === "target" && p.partition === "Application A"),
   );
+  assert.ok(steps.some((p) => p.stage === "verifying" && p.done === p.total));
   assert.ok(steps.some((p) => p.stage === "restarting"));
 }
 {
@@ -441,6 +460,36 @@ for (const flashId of [0x17ef, 0x17c8]) {
         new Uint8Array(512),
       ).flash(bad, () => {}),
     /build info/,
+  );
+}
+
+{
+  const fake = new Fake(0x17ef);
+  fake.corruptReadback = true;
+  const flasher = new Flashloader(
+    fake,
+    new Uint8Array(512),
+    new Uint8Array(512),
+  );
+  await assert.rejects(() => flasher.flash(sampleImage(), () => {}), /readback/);
+  assert.equal(fake.resets, 0);
+  const bootable = sampleImage();
+  new DataView(bootable.buffer).setUint32(0, 0xd1002041, false);
+  await assert.rejects(
+    () =>
+      new Flashloader(new Fake(0x17ef), new Uint8Array(512), new Uint8Array(512)).flash(
+        bootable,
+        () => {},
+      ),
+    /bootloader/,
+  );
+  await assert.rejects(
+    () =>
+      new Flashloader(new Fake(0x17ef), new Uint8Array(512), new Uint8Array(512)).flash(
+        new Uint8Array(0x2000),
+        () => {},
+      ),
+    /1050984/,
   );
 }
 

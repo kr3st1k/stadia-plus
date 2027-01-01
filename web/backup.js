@@ -3,7 +3,7 @@ import {
   PROFILES,
   macroSlotValid,
   recordValid,
-} from "./protocol.js?v=20270101a";
+} from "./protocol.js?v=20270101b";
 
 export const BACKUP_FORMAT = "stadia-plus-backup";
 export const BACKUP_VERSION = 1;

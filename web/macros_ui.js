@@ -9,7 +9,7 @@ import {
   encodeMacroSlot,
   decodeMacroSlot,
   macroWritePayloads,
-} from "./protocol.js?v=20270101a";
+} from "./protocol.js?v=20270101b";
 
 export function createMacrosUi(ctx) {
   const { $, t, state, log, toast, checked, supports, card, hintEl } = ctx;

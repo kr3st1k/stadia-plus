@@ -149,7 +149,7 @@ export const en = {
     phaseErasing: "Erasing",
     phaseWriting: "Writing",
     phaseDetecting: "Detecting hardware",
-    phaseBootloader: "Writing bootloader region",
+    phaseVerifying: "Verifying",
     phaseRestarting: "Restarting",
     flashDone:
       "Done. The controller restarted — reconnect it from the overview",

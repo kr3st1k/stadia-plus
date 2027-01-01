@@ -2741,7 +2741,8 @@ static int nvm_write_blob(const void *data, uint32_t len) {
     int pg = nvm_find_program_seq();
     int ws = nvm_find_seq(0x01u);
     if (er < 0 || pg < 0) {
-        nvm_install_lut();
+        if (nvm_install_lut() != 0)
+            return -1;
         er = nvm_find_erase_seq();
         pg = nvm_find_program_seq();
     }
@@ -2818,6 +2819,8 @@ static nvm_blob_t g_nvm;
 static uint32_t g_nvm_saved_sig;
 static uint8_t g_nvm_loaded;
 static uint8_t g_nvm_fail;
+static uint8_t g_nvm_saved_valid;
+static uint8_t g_nvm_retry_skip;
 static int g_nvm_load_rc = -99;
 static int g_nvm_last_save_rc = -99;
 static uint32_t g_nvm_dbg[4];
@@ -3124,6 +3127,7 @@ static int nvm_load(void) {
     nvm_apply();
     g_nvm_loaded = 1u;
     g_nvm_saved_sig = nvm_signature();
+    g_nvm_saved_valid = 1u;
     return 0;
 }
 
@@ -3138,6 +3142,10 @@ static int nvm_save(void) {
 #if STADIA_NOR && STADIA_NVM_ENABLE
     nvm_capture();
     uint32_t sig = nvm_blob_signature(&g_nvm);
+    if (g_nvm_saved_valid && sig == g_nvm_saved_sig) {
+        g_nvm_last_save_rc = 0;
+        return 0;
+    }
     int rc = nvm_write_blob(&g_nvm, (uint32_t)sizeof(g_nvm));
     nvm_dcache_invalidate(NVM_SECTOR_ADDR, (uint32_t)sizeof(g_nvm));
     if (rc == 0) {
@@ -3145,8 +3153,10 @@ static int nvm_save(void) {
         if (r->crc != g_nvm.crc || nvm_blob_signature(r) != sig)
             rc = -1;
     }
-    if (rc == 0)
+    if (rc == 0) {
         g_nvm_saved_sig = sig;
+        g_nvm_saved_valid = 1u;
+    }
     g_nvm_last_save_rc = rc;
     for (uint32_t i = 0u; i < 4u; ++i) {
         g_nvm_dbg[i] = ((const volatile uint32_t *)NVM_SECTOR_ADDR)[i];
@@ -3269,7 +3279,10 @@ static int nvm_erase_sector(void) {
     nvm_fspi_drv_t *d = nvm_rom_drv();
     if (!d)
         return -1;
-    return d->erase(0u, (void *)0x60000000u, NVM_SECTOR_ADDR & 0x00FFFFFFu, 0x1000u);
+    int rc = d->erase(0u, (void *)0x60000000u, NVM_SECTOR_ADDR & 0x00FFFFFFu, 0x1000u);
+    if (rc == 0)
+        g_nvm_saved_valid = 0u;
+    return rc;
 }
 
 #if STADIA_A16
@@ -3384,6 +3397,13 @@ static void hid_cfg_poll(void) {
     }
     for (uint32_t i = 0u; i < 59u; ++i)
         r[i] = 0u;
+#if STADIA_A20
+    if (g_hid_cfg_from_ble && !a20_cfg_ble_paired() &&
+        (op == 0x03u || op == 0x04u || op == 0x06u || op == 0x0Au)) {
+        hid_cfg_reply(op, 0, 0u, 7u);
+        return;
+    }
+#endif
     switch (op) {
 #if STADIA_A20
     case 0x20u: {
@@ -4228,10 +4248,10 @@ static void nvm_diag_write_test(void) {
      * into seq 5 / 9 before retrying.  This is the one code path that can
      * turn "IP command completes but nothing changes" into a real write. */
     if (er < 0 || pg < 0) {
-        nvm_install_lut();
+        if (nvm_install_lut() == 0)
+            usb_cdc_puts("W installed LUT\r\n");
         er = nvm_find_erase_seq();
         pg = nvm_find_program_seq();
-        usb_cdc_puts("W installed LUT\r\n");
     }
 
     usb_cdc_puts("W seq we=");
@@ -6501,12 +6521,18 @@ static void __attribute__((used, noinline)) app_entry(void) {
 #if STADIA_NOR
             /* Persist bond/key changes.  Delayed past the first ~20 s so a
              * flash write can never endanger early boot. */
-            if (DIAG_STATUS->ticks > 240000u && g_nvm_fail < 3u) {
+            if (g_nvm_retry_skip)
+                g_nvm_retry_skip--;
+            else if (DIAG_STATUS->ticks > 240000u) {
                 uint32_t sig = nvm_signature();
-                if (sig != g_nvm_saved_sig) {
+                if (!g_nvm_saved_valid || sig != g_nvm_saved_sig) {
                     int rc = nvm_save();
-                    if (rc != 0)
-                        g_nvm_fail++;
+                    if (rc != 0) {
+                        if (g_nvm_fail < 4u)
+                            g_nvm_fail++;
+                        g_nvm_retry_skip = (uint8_t)((1u << g_nvm_fail) - 1u);
+                    } else
+                        g_nvm_fail = 0u;
                     if (g_usb_cfg && g_usb_dtr) {
                         usb_cdc_puts("NVM save rc=");
                         usb_cdc_put_hex32((uint32_t)rc);
