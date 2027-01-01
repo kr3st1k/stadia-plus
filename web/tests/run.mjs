@@ -597,4 +597,65 @@ for (const flashId of [0x17ef, 0x17c8]) {
   assert.equal(offset, MACRO_SLOT_BYTES);
 }
 
+// backup file: round-trip, validation, replace/merge summary
+{
+  const { createBackup, parseBackup, summarizeBackup, applyBackup } =
+    await import("../backup.js");
+  const empty = { enabled: false, trigger: 0, steps: [] };
+  const macro = {
+    enabled: true,
+    trigger: 1,
+    steps: [
+      { buttons: 2, lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0, durationMs: 100 },
+    ],
+  };
+  const backup = createBackup({
+    profile: 1,
+    record: DEFAULT_RECORD,
+    macros: [macro, empty, empty, empty],
+  });
+  const parsed = parseBackup(JSON.stringify(backup));
+  assert.deepEqual(parsed.tuning, [...DEFAULT_RECORD]);
+  assert.deepEqual(parsed.macros[0], macro);
+  assert.equal(parseBackup("{nope"), null);
+  assert.equal(parseBackup(JSON.stringify({ ...backup, version: 2 })), null);
+  const badTuning = { ...backup, tuning: [...backup.tuning] };
+  badTuning.tuning[0] = 99;
+  assert.equal(parseBackup(JSON.stringify(badTuning)), null);
+  const badMacro = structuredClone(backup);
+  badMacro.macros[0].trigger = 1 << 16;
+  assert.equal(parseBackup(JSON.stringify(badMacro)), null);
+  const current = {
+    record: new Uint8Array(DEFAULT_RECORD),
+    macros: [empty, macro, empty, empty],
+  };
+  current.record[0] ^= 1;
+  assert.deepEqual(summarizeBackup(parsed, current), {
+    profile: 1,
+    tuningChanges: 1,
+    macroSlots: 1,
+    macroSteps: 1,
+    hasMacros: true,
+  });
+  assert.deepEqual(applyBackup(parsed, current, "replace").macros[1], empty);
+  assert.deepEqual(applyBackup(parsed, current, "merge").macros[1], macro);
+  assert.throws(() => applyBackup(parsed, current, "nope"), /mode/);
+}
+// diagnostics: interval stats and identifier masking
+{
+  const { intervalStats, maskIdentifier } = await import(
+    "../diagnostics.js"
+  );
+  const stats = intervalStats([10, 10, 10, 20, 100]);
+  assert.equal(stats.median, 10);
+  assert.equal(stats.mad, 0);
+  assert.equal(stats.max, 100);
+  assert.equal(intervalStats([]), null);
+  assert.equal(
+    maskIdentifier("Pad AA:BB:CC:DD:EE:FF serial 123456789012"),
+    "Pad [mac] serial [id]",
+  );
+  assert.equal(maskIdentifier(null), null);
+}
+
 console.log("all tests passed");

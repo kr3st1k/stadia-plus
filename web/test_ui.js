@@ -9,7 +9,8 @@ import {
   parseHostLogPage,
   formatHostLog,
   formatHostLogBytes,
-} from "./protocol.js?v=20261224b";
+} from "./protocol.js?v=20270101a";
+import { intervalStats, maskIdentifier } from "./diagnostics.js?v=20270101a";
 
 const GRID_BUTTONS = [
   ["A", 0],
@@ -128,20 +129,19 @@ export function createTestUi(ctx) {
     );
     const ages = diag.samples.map((x) => x.age);
     if (intervals.length < 10 || ages.length < 10) return null;
-    const stat = (values) => {
-      const sorted = [...values].sort((a, b) => a - b);
-      const at = (q) =>
-        sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * q))];
-      return { median: at(0.5), p95: at(0.95) };
-    };
-    const interval = stat(intervals),
-      age = stat(ages);
+    const interval = intervalStats(intervals),
+      age = intervalStats(ages);
+    if (!interval || !age) return null;
     return {
       source: useHid ? "webhid" : "gamepad",
       samples: intervals.length,
       rateHz: 1000 / interval.median,
       intervalMedianMs: interval.median,
       intervalP95Ms: interval.p95,
+      intervalP99Ms: interval.p99,
+      intervalMadMs: interval.mad,
+      intervalMinMs: interval.min,
+      intervalMaxMs: interval.max,
       ageMedianMs: age.median,
       ageP95Ms: age.p95,
       estimateMs: age.median + interval.median / 2,
@@ -176,7 +176,7 @@ export function createTestUi(ctx) {
     const pad = diag.pad;
     return {
       generatedAt: new Date().toISOString(),
-      controller: pad ? pad.id : null,
+      controller: pad ? maskIdentifier(pad.id) : null,
       mapping: pad?.mapping || null,
       axes: pad?.axes?.length ?? null,
       buttons: pad?.buttons?.length ?? null,
@@ -196,6 +196,10 @@ export function createTestUi(ctx) {
           samples: st.samples,
           reportIntervalMedianMs: round(st.intervalMedianMs),
           reportIntervalP95Ms: round(st.intervalP95Ms),
+          reportIntervalP99Ms: round(st.intervalP99Ms),
+          reportIntervalMadMs: round(st.intervalMadMs),
+          reportIntervalMinMs: round(st.intervalMinMs),
+          reportIntervalMaxMs: round(st.intervalMaxMs),
           dataAgeMedianMs: round(st.ageMedianMs),
           dataAgeP95Ms: round(st.ageP95Ms),
           estimateMs: round(st.estimateMs),
@@ -276,6 +280,10 @@ export function createTestUi(ctx) {
         return [
           [t("diagUpdateRate"), `~${Math.round(st.rateHz)} ${t("diagHz")}`],
           [t("diagReportInterval"), pair(st.intervalMedianMs, st.intervalP95Ms)],
+          [
+            t("diagJitter"),
+            `${fmtMs(st.intervalMadMs)} ${t("diagMs")} · p99 ${fmtMs(st.intervalP99Ms)} ${t("diagMs")}`,
+          ],
           [t("diagDataAge"), pair(st.ageMedianMs, st.ageP95Ms)],
           [t("diagLatencyEstimate"), `~${fmtMs(st.estimateMs)} ${t("diagMs")}`],
         ];
